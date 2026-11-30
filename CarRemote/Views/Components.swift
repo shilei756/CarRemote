@@ -221,9 +221,9 @@ struct AdaptiveGlassPill: ViewModifier {
             .modifier(PillShell(isDetached: isDetached))
     }
 
-    @ViewBuilder
     private struct PillShell: ViewModifier {
         let isDetached: Bool
+        @ViewBuilder
         func body(content: Content) -> some View {
             if isDetached {
                 content.liquidGlassPill()
