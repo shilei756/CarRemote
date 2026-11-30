@@ -232,6 +232,7 @@ public final class Car3DView: UIView {
     /// 取景代表点（模型挂载后填充；见 RKCarModel.fitPoints）
     private var fitPoints: [SIMD3<Float>] = []
     private var arView: ARView!
+    private var arViewConstraints: [NSLayoutConstraint] = []
     private var cameraEntity: PerspectiveCamera?
     private var sceneAnchor: AnchorEntity?
     private var carRoot: Entity?
@@ -322,12 +323,14 @@ public final class Car3DView: UIView {
         arView.environment.background = .color(.clear)
         addSubview(arView)
         arView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
+        // 1.14.0：保存约束引用——滚动冻结会把 ARView 摘出层级，恢复时重新激活
+        arViewConstraints = [
             arView.leadingAnchor.constraint(equalTo: leadingAnchor),
             arView.trailingAnchor.constraint(equalTo: trailingAnchor),
             arView.topAnchor.constraint(equalTo: topAnchor),
             arView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
+        ]
+        NSLayoutConstraint.activate(arViewConstraints)
         // 新版 RealityKit（iOS 26 SDK）Scene 已移除 addChild，
         // 内容需挂到 AnchorEntity 后通过 scene.addAnchor 加入场景。
         let anchor = AnchorEntity()
@@ -509,14 +512,45 @@ public final class Car3DView: UIView {
     /// 只挂起渲染 session 与逐帧订阅，画面定格在最后一帧；滚动结束后恢复，
     /// 视角/state 全部保留，画质与内容完全不变。
     private var renderSuspended = false
+    /// 1.14.0：滚动冻结期盖在 ARView 上的静态快照（车模定格，观感自然）
+    private var frozenSnapshot: UIImageView?
+
     public func setRenderingSuspended(_ suspended: Bool) {
         guard !isRetired, suspended != renderSuspended else { return }
         renderSuspended = suspended
         if suspended {
+            // 1.14.0 根治：session.pause() 对 nonAR ARView 无效，Metal 渲染照跑。
+            // 先把当前画面截成静态图盖住，再把 ARView 从视图层级摘除——
+            // 视图脱离 window 后 RealityKit 才会真正停止逐帧渲染，滚动不再掉帧。
+            if frozenSnapshot == nil, let snap = try? arView.snapshot() {
+                let iv = UIImageView(image: snap)
+                iv.frame = arView.frame
+                iv.contentMode = .scaleAspectFit
+                iv.backgroundColor = .clear
+                iv.isUserInteractionEnabled = false
+                insertSubview(iv, aboveSubview: arView)
+                frozenSnapshot = iv
+            }
+            if frozenSnapshot != nil {
+                arView.removeFromSuperview()   // 脱离 window → Metal 渲染循环停止
+            }
             arView.session.pause()
-        } else if let config = arView.session.configuration {
-            // nonAR 模式用 pause 前的同一份 configuration 恢复渲染循环
-            arView.session.run(config)
+        } else {
+            // 重新挂回 ARView（原有 Auto Layout 约束随视图回归自动恢复），
+            // 移除快照，恢复渲染与相机（视角/state 全部保留）。
+            if arView.superview == nil {
+                addSubview(arView)
+                sendSubviewToBack(arView)
+                NSLayoutConstraint.activate(arViewConstraints)
+            }
+            frozenSnapshot?.removeFromSuperview()
+            frozenSnapshot = nil
+            if let config = arView.session.configuration {
+                arView.session.run(config)
+            }
+            if bounds.width > 0, cameraEntity != nil, viewMode == .exterior {
+                applyOrbitCamera()
+            }
         }
     }
 
@@ -1291,7 +1325,7 @@ public final class Car3DView: UIView {
     }
 
     private func spinStep(delta: Double) {
-        guard isWheelsSpinning else { return }
+        guard isWheelsSpinning, !renderSuspended else { return }
         let angle = Float(delta) * wheelRPM * (2 * Float.pi / 60)
         let q = simd_quatf(angle: angle, axis: SIMD3<Float>(1, 0, 0))
         for e in uniqueWheels {
