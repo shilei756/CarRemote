@@ -626,32 +626,13 @@ struct DashboardView: View {
 
     private var quickControlsCard: some View {
         let commands = settings.visibleQuickCommands
-        let detached = settings.detachedControlButtons
         return Group {
             if commands.isEmpty {
                 EmptyView()
-            } else if detached {
-                // 1.14.2 独立化：每个按键单独一个液态玻璃个体
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(Array(commands.enumerated()), id: \.element) { _, command in
-                        ControlButtonView(
-                            command: command,
-                            isPrimary: command == .unlockDoor
-                                || command == .oneKeyLock
-                                || command == .lockDoor,
-                            isExecuting: viewModel.executingCommand == command
-                        ) {
-                            viewModel.execute(command)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 4)
-                        .liquidGlassPill()
-                    }
-                }
             } else {
-                // 贴片化：全部按键合并为一条液态玻璃胶囊（旧布局）
-                HStack(alignment: .top, spacing: 0) {
+                // 1.14.4：按键布局、顺序、位置保持不变，仅按「每个指令是否被拆开」决定外观：
+                //   拆开 → 该按键单独一块液态玻璃；未拆 → 浅色贴片块。
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(commands.enumerated()), id: \.element) { _, command in
                         ControlButtonView(
                             command: command,
@@ -663,11 +644,9 @@ struct DashboardView: View {
                             viewModel.execute(command)
                         }
                         .frame(maxWidth: .infinity)
+                        .modifier(AdaptiveGlassPill(isDetached: settings.isCommandDetached(command)))
                     }
                 }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 8)
-                .controlBarStyle()
             }
         }
     }
@@ -713,6 +692,8 @@ struct DashboardView: View {
                     ) {
                         viewModel.execute(command)
                     }
+                    .frame(maxWidth: .infinity)
+                    .modifier(AdaptiveGlassPill(isDetached: settings.isCommandDetached(command)))
                 }
             }
             .padding(.top, 2)

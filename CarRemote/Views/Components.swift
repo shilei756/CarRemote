@@ -205,6 +205,41 @@ struct ControlButtonView: View {
     }
 }
 
+// MARK: - 自适应玻璃按键外壳（1.14.4）
+
+/// 按「该指令是否被拆开」给按键套外壳：
+/// - 拆开（isDetached=true）：单独一块液态玻璃胶囊；
+/// - 未拆（贴片化）：浅色圆角贴片，与旧版整条贴片观感一致。
+/// 按键本身的布局、顺序、尺寸完全不变，只换外壳。
+struct AdaptiveGlassPill: ViewModifier {
+    let isDetached: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
+            .modifier(PillShell(isDetached: isDetached))
+    }
+
+    @ViewBuilder
+    private struct PillShell: ViewModifier {
+        let isDetached: Bool
+        func body(content: Content) -> some View {
+            if isDetached {
+                content.liquidGlassPill()
+            } else {
+                content
+                    .background(WebTheme.card2.opacity(0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(WebTheme.border, lineWidth: 1)
+                    )
+            }
+        }
+    }
+}
+
 // MARK: - 迷你圆形刷新按钮（网页版 .mini-refresh）
 
 struct MiniRefreshButton: View {

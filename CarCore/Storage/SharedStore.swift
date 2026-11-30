@@ -446,10 +446,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var widgetGuardEnabled: Bool
     /// 1.14.2 车况贴片紧凑：更新时间齐平到空调温度行，压缩贴片高度（默认开）
     public var compactStatusCard: Bool
-    /// 1.14.2 控车按键独立化：每个按键单独一个液态玻璃个体（默认开）；关闭则贴片化合并为一条
-    public var detachedControlButtons: Bool
+    /// 1.14.3 按键独立化：被拆成独立液态玻璃个体的指令（CarCommand.rawValue 集合）。
+    /// 集合内的按键各自一块玻璃，集合外的保持贴片化；默认全部拆开。
+    public var detachedCommands: Set<String>
     /// 1.14.2 主页显示空调「新版/官方」切换（默认关，改到「我的」里选）
     public var showACModeOnHome: Bool
+
+    /// 某指令是否已拆为独立玻璃个体
+    public func isCommandDetached(_ command: CarCommand) -> Bool {
+        detachedCommands.contains(command.rawValue)
+    }
 
     private enum CodingKeys: String, CodingKey {
         case confirmGateCommands, siriEnabledCommands, siriMasterEnabled,
@@ -457,7 +463,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
              quickCommands, moreCommands, moreTools,
              hiddenQuickCommands, hiddenMoreCommands, hiddenTools,
              tankCapacityL, car3DEnabled, uiScale, vehicleAlertEnabled,
-             widgetGuardEnabled, compactStatusCard, detachedControlButtons,
+             widgetGuardEnabled, compactStatusCard, detachedCommands,
              showACModeOnHome
     }
 
@@ -480,7 +486,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 vehicleAlertEnabled: Bool = false,
                 widgetGuardEnabled: Bool = false,
                 compactStatusCard: Bool = true,
-                detachedControlButtons: Bool = true,
+                detachedCommands: Set<String>? = nil,
                 showACModeOnHome: Bool = false) {
         self.confirmGateCommands = confirmGateCommands
         self.siriEnabledCommands = siriEnabledCommands
@@ -501,7 +507,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.vehicleAlertEnabled = vehicleAlertEnabled
         self.widgetGuardEnabled = widgetGuardEnabled
         self.compactStatusCard = compactStatusCard
-        self.detachedControlButtons = detachedControlButtons
+        self.detachedCommands = detachedCommands ?? Set(CarCommand.allCases.map { $0.rawValue })
         self.showACModeOnHome = showACModeOnHome
     }
 
@@ -536,9 +542,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         uiScale = try container.decodeIfPresent(Double.self, forKey: .uiScale) ?? 1.0
         vehicleAlertEnabled = try container.decodeIfPresent(Bool.self, forKey: .vehicleAlertEnabled) ?? false
         widgetGuardEnabled = try container.decodeIfPresent(Bool.self, forKey: .widgetGuardEnabled) ?? false
-        // 1.14.2 布局开关：老用户升级后默认启用新布局（紧凑贴片 + 独立玻璃按键 + 隐藏主页空调切换）
+        // 1.14.3 布局开关：老用户升级后默认启用新布局（紧凑贴片 + 全部按键独立玻璃 + 隐藏主页空调切换）
         compactStatusCard = try container.decodeIfPresent(Bool.self, forKey: .compactStatusCard) ?? true
-        detachedControlButtons = try container.decodeIfPresent(Bool.self, forKey: .detachedControlButtons) ?? true
+        detachedCommands = try container.decodeIfPresent(Set<String>.self, forKey: .detachedCommands)
+            ?? Set(CarCommand.allCases.map { $0.rawValue })
         showACModeOnHome = try container.decodeIfPresent(Bool.self, forKey: .showACModeOnHome) ?? false
     }
 

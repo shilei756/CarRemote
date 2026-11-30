@@ -756,28 +756,46 @@ struct DisclaimerPage: View {
 
 // MARK: - 界面布局子页（1.14.2）
 
-/// 控车页布局偏好：按键独立化 / 车况贴片紧凑 / 主页空调切换。
+/// 控车页布局偏好：逐键独立化 / 车况贴片紧凑 / 主页空调切换。
 /// 全部即时保存到 AppSettings，返回控车页即生效。
 struct UILayoutSettingsPage: View {
     @Binding var settings: AppSettings
 
+    private var allCommandNames: [CarCommand] { CarCommand.allCases }
+
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: Binding(
-                    get: { settings.detachedControlButtons },
-                    set: { settings.detachedControlButtons = $0; save() }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("按键独立化（液态玻璃）")
-                            .font(.system(size: 14.5, weight: .medium))
-                        Text("开：每个控车按键各自一块液态玻璃；关：合并为一条贴片")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(WebTheme.faint)
+                HStack(spacing: 10) {
+                    Button("全部拆开") {
+                        settings.detachedCommands = Set(CarCommand.allCases.map { $0.rawValue }); save()
+                    }
+                    .buttonStyle(.borderedProminent).tint(WebTheme.blue)
+                    Button("全部贴片") {
+                        settings.detachedCommands = []; save()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.system(size: 13))
+                ForEach(allCommandNames, id: \.self) { command in
+                    Toggle(isOn: Binding(
+                        get: { settings.isCommandDetached(command) },
+                        set: { on in
+                            if on { settings.detachedCommands.insert(command.rawValue) }
+                            else { settings.detachedCommands.remove(command.rawValue) }
+                            save()
+                        }
+                    )) {
+                        Label(command.displayName, systemImage: command.sfSymbol)
                     }
                 }
-                .tint(WebTheme.blue)
+            } header: {
+                Text("按键拆开 / 贴片")
+            } footer: {
+                Text("开启＝该按键单独一块液态玻璃；关闭＝贴片化。按键顺序与位置不变，只换外观。快捷控车与更多控车的全部按键都在这里。")
+            }
 
+            Section {
                 Toggle(isOn: Binding(
                     get: { settings.compactStatusCard },
                     set: { settings.compactStatusCard = $0; save() }
@@ -806,7 +824,7 @@ struct UILayoutSettingsPage: View {
                 }
                 .tint(WebTheme.blue)
             } header: {
-                Text("控车页布局")
+                Text("其他布局")
             } footer: {
                 Text("空调「新版 / 官方」链路始终可在「我的 → 新版空调开通」里切换；此处只控制是否在控车主页显示该切换。")
             }
