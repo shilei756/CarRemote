@@ -383,7 +383,8 @@ struct DashboardView: View {
                 )
                 .frame(width: stageWidth)
                 // 只按车型 GLB 标识：切车型重建，切座舱视角不重建（只切相机）
-                .id("car-stage-\(style.rawValue)-\(activeGLB)")
+                // 1.14.6：附加主题 key，切漫画主题时重建车模以应用卡通材质
+                .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")
             }
             #else
             if isCockpit || (settings.car3DEnabled && settings.carModelStyle.has3DModel) {
@@ -395,7 +396,7 @@ struct DashboardView: View {
                     car3DEnabled: settings.car3DEnabled
                 )
                 .frame(width: stageWidth)
-                .id("car-stage-\(style.rawValue)-\(activeGLB)")
+                .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")
             } else {
                 Image(settings.carModelStyle.sideImageName)
                     .resizable()

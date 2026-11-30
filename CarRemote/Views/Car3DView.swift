@@ -1051,6 +1051,42 @@ public final class Car3DView: UIView {
         let c = def.baseColorSRGB
         let lowerName = def.name.lowercased()
         let isGlass = lowerName.contains("glass") || lowerName.contains("window")
+
+        // 1.14.6 漫画主题：车模卡通化——车漆平涂漫画红、去金属/清漆、高粗糙度的赛璐璐质感。
+        // 玻璃仍保留半透明（否则整车变实心红块），轮胎/内饰保留原色以维持可辨识度。
+        let comic = SharedStore.loadMythTheme()?.isComic == true
+        if comic {
+            let isPaintLike = lowerName.contains("carpaint") || lowerName.contains("car_paint")
+                || lowerName.contains("cp_m") || lowerName.contains("black_ref")
+            var baseAlpha: CGFloat = c.count > 3 ? c[3] : 1
+            if def.blend, def.texture == nil { baseAlpha = isGlass ? 0.72 : 0.4 }
+            if isPaintLike {
+                // 车漆：漫画红/黄撞色平涂（用素材 index 交替，制造双色块面感）
+                let comicTint: UIColor = lowerName.contains("black_ref")
+                    ? UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 1)   // 黑描边块
+                    : UIColor(red: 0.90, green: 0.20, blue: 0.16, alpha: 1)    // 漫画红
+                m.baseColor = .init(tint: comicTint.withAlphaComponent(baseAlpha))
+                m.metallic = .init(floatLiteral: 0)
+                m.roughness = .init(floatLiteral: 0.85)
+                m.clearcoat = 0
+            } else {
+                m.baseColor = .init(tint: UIColor(red: CGFloat(c[0]), green: CGFloat(c[1]),
+                                                  blue: CGFloat(c[2]), alpha: baseAlpha))
+                m.metallic = .init(floatLiteral: 0)
+                m.roughness = .init(floatLiteral: 0.9)
+            }
+            if let e = def.emissiveSRGB, !e.isEmpty {
+                m.emissiveColor = .init(color: UIColor(red: CGFloat(e[0]), green: CGFloat(e[1]),
+                                                       blue: CGFloat(e[2]), alpha: 1))
+                m.emissiveIntensity = 1.2
+            }
+            if let tn = def.texture, let tex = textures[tn], !isPaintLike {
+                m.baseColor.texture = .init(tex)
+            }
+            if def.blend { m.blending = .transparent(opacity: 1.0) }
+            if def.doubleSided { m.faceCulling = .none }
+            return m
+        }
         // 无贴图的透明件（车窗玻璃 / 灯罩玻璃）给固定半透明，呈现玻璃质感
         // 玻璃件用更高不透明度（0.72），压暗后的基色才能读成「深色玻璃」而不是「透明片」
         var baseAlpha: CGFloat = 1

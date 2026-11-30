@@ -56,8 +56,9 @@ enum WebTheme {
         return adaptive(light: 0xedf0f4, dark: 0x101318)
     }
     static var card: Color {
-        // 神兽水墨主题：白卡；1.11.2 深色科技主题：深色玻璃卡；其余跟随系统
+        // 神兽水墨主题：白卡；1.11.2 深色科技主题：深色玻璃卡；漫画：米白纸卡；其余跟随系统
         if let myth {
+            if myth.isComic { return Color(hex: 0xfffdf3) }
             if myth.isDark { return Color(hex: 0x141a24).opacity(0.92) }
             return Color(hex: 0xffffff)
         }
@@ -210,14 +211,18 @@ struct WebCardStyle: ViewModifier {
     var radius: CGFloat = WebTheme.cardRadius
 
     func body(content: Content) -> some View {
+        let comic = WebTheme.myth?.isComic == true
         content
             .background(WebTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(WebTheme.border, lineWidth: 1)
+                    .strokeBorder(comic ? Color(hex: 0x1a1a1a) : WebTheme.border,
+                                  lineWidth: comic ? 2.5 : 1)
             )
-            .shadow(color: WebTheme.cardShadow, radius: 10, x: 0, y: 2)
+            // 漫画硬阴影：不模糊、右下偏移，营造美式漫画贴纸感
+            .shadow(color: comic ? Color(hex: 0x1a1a1a).opacity(0.9) : WebTheme.cardShadow,
+                    radius: comic ? 0 : 10, x: comic ? 4 : 0, y: comic ? 4 : 2)
     }
 }
 
@@ -426,7 +431,10 @@ struct WebConsoleBackground: View {
             } else {
                 WebTheme.bg0
                 if let myth = WebTheme.myth {
-                    if myth.isTech {
+                    if myth.isComic {
+                        // 1.14.6 漫画主题：纸黄底 + 放射速度线 + 网点
+                        ComicBackdrop()
+                    } else if myth.isTech {
                         // 1.11.2 酷炫科技主题：深色底 + 主/辅色强霓虹光晕 + 发光网格
                         TechBackdrop(mainHex: myth.mainHex, goldHex: myth.goldHex)
                     } else {
@@ -470,6 +478,69 @@ struct WebConsoleBackground: View {
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+// MARK: - 1.14.6 漫画主题视觉组件
+
+/// 漫画网点（半调圆点阵列），用 Canvas 画，轻量可复用。
+struct ComicDots: View {
+    var spacing: CGFloat = 8
+    var radius: CGFloat = 1.6
+    var color: Color = .black
+    var body: some View {
+        Canvas { ctx, size in
+            var x: CGFloat = 0
+            while x <= size.width + spacing {
+                var y: CGFloat = 0
+                while y <= size.height + spacing {
+                    let r = CGRect(x: x - radius, y: y - radius,
+                                   width: radius * 2, height: radius * 2)
+                    ctx.fill(Path(ellipseIn: r), with: .color(color))
+                    y += spacing
+                }
+                x += spacing
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 漫画主题背景：纸黄底 + 放射速度线 + 网点 + 漫画红/黄撞色块。
+struct ComicBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color(hex: 0xfff6cc)
+            // 放射速度线（从右上发散）
+            ComicSpeedLines()
+                .stroke(Color(hex: 0xe63329).opacity(0.10), lineWidth: 2)
+                .allowsHitTesting(false)
+            // 网点：左上 + 右下各一块
+            ComicDots(spacing: 9, radius: 1.5, color: Color(hex: 0x1a1a1a).opacity(0.12))
+                .frame(width: 220, height: 220)
+                .position(x: 30, y: 60)
+            ComicDots(spacing: 9, radius: 1.5, color: Color(hex: 0xe63329).opacity(0.12))
+                .frame(width: 260, height: 260)
+                .position(x: UIScreen.main.bounds.width - 20, y: UIScreen.main.bounds.height - 120)
+        }
+    }
+}
+
+/// 放射线路径（速度线），从右上一点向外发散
+private struct ComicSpeedLines: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let origin = CGPoint(x: rect.width * 0.92, y: rect.height * 0.02)
+        let count = 28
+        for i in 0..<count {
+            let angle = Double(i) / Double(count) * .pi * 2
+            let len = max(rect.width, rect.height) * 1.4
+            let end = CGPoint(x: origin.x + cos(angle) * len,
+                              y: origin.y + sin(angle) * len)
+            p.move(to: origin)
+            p.addLine(to: end)
+        }
+        return p
     }
 }
 

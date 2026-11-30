@@ -246,6 +246,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
     case neon = "neon"          // 霓虹科技（第一款，电光青×品红）
     case aurora = "aurora"      // 极光流光（极光绿×青蓝）
     case cyber = "cyber"        // 赛博机甲（橙红×琥珀）
+    case comic = "comic"        // 1.14.6 漫画主题（亮黄网点×粗黑描边×漫画红，全局含 3D 车模）
 
     /// 是否深色科技主题（深色底 + 深色卡片 + 深色系统控件）
     public var isDark: Bool {
@@ -263,6 +264,9 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// 是否 1.14.6 漫画主题（走专属网点背景 + 粗黑描边 + 车模卡通化）
+    public var isComic: Bool { self == .comic }
+
     /// 名称（网页版 name）
     public var name: String {
         switch self {
@@ -273,6 +277,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return "霓虹科技"
         case .aurora: return "极光流光"
         case .cyber: return "赛博机甲"
+        case .comic: return "漫画"
         }
     }
 
@@ -286,6 +291,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return "电光·赛博霓虹"
         case .aurora: return "流光·极光幻境"
         case .cyber: return "机甲·琥珀动能"
+        case .comic: return "热血·黑白漫画家"
         }
     }
 
@@ -299,6 +305,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return "深空为底、电光青与品红霓虹为纹，按键图标与底栏整体发光，赛博科技拉满"
         case .aurora: return "极夜为底、极光绿与青蓝流转为纹，按键图标与底栏随极光一起流动"
         case .cyber: return "碳黑为底、橙红与琥珀机甲为纹，按键图标与底栏染上机械动能质感"
+        case .comic: return "亮黄网点为底、粗黑描边与漫画红为纹，整个界面连 3D 车模都变成热血漫画风"
         }
     }
 
@@ -312,6 +319,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0x00e5ff
         case .aurora: return 0x34d8a0
         case .cyber: return 0xff5a1f
+        case .comic: return 0xe63329       // 漫画红（主色）
         }
     }
 
@@ -325,6 +333,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0x0a0e27
         case .aurora: return 0x0b2a2a
         case .cyber: return 0x1a1d24
+        case .comic: return 0x1a1a1a       // 漫画黑（深色）
         }
     }
 
@@ -338,6 +347,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0xff2e97
         case .aurora: return 0x4fa8ff
         case .cyber: return 0xffb020
+        case .comic: return 0xffc800       // 漫画黄（辅色）
         }
     }
 
@@ -351,6 +361,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0x070b14
         case .aurora: return 0x08161c
         case .cyber: return 0x0d0f14
+        case .comic: return 0xfff6cc       // 漫画纸黄底
         }
     }
 
@@ -364,6 +375,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0xe8f6ff
         case .aurora: return 0xe4fff6
         case .cyber: return 0xf5f0e8
+        case .comic: return 0x1a1a1a       // 漫画黑字
         }
     }
 
@@ -377,6 +389,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0x8fa3bf
         case .aurora: return 0x86b3a8
         case .cyber: return 0xa89e90
+        case .comic: return 0x4a4a4a
         }
     }
 
@@ -390,6 +403,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return 0x5a6e8a
         case .aurora: return 0x557f79
         case .cyber: return 0x6e665c
+        case .comic: return 0x777777
         }
     }
 
@@ -406,6 +420,7 @@ public enum MythTheme: String, Codable, CaseIterable, Sendable {
         case .neon: return [0x070b14, 0x0a0e27, 0x00e5ff, 0xff2e97]
         case .aurora: return [0x08161c, 0x0b2a2a, 0x34d8a0, 0x4fa8ff]
         case .cyber: return [0x0d0f14, 0x1a1d24, 0xff5a1f, 0xffb020]
+        case .comic: return [0xfff6cc, 0xffe066, 0xe63329, 0x1a1a1a]
         }
     }
 }

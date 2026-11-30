@@ -691,6 +691,8 @@ struct WallpaperSheet: View {
             }
             // 1.11.2 QQ 式酷炫主题：所有正式版用户可用，不受神兽白名单限制
             techSection
+            // 1.14.6 漫画主题：全局页面 + 3D 车模一起变，所有用户可用
+            comicSection
             if mythAllowed {
                 mythSection
             }
@@ -777,6 +779,70 @@ struct WallpaperSheet: View {
         }
         .padding(14)
         .glassCard()
+    }
+
+    // MARK: - 1.14.6 漫画主题（全局含 3D 车模，所有用户可用）
+
+    private var comicSection: some View {
+        let selected = myth == .comic
+        return Button {
+            withAnimation(.easeInOut(duration: 0.25)) { myth = selected ? nil : .comic }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color(hex: 0xfff6cc), Color(hex: 0xffe066), Color(hex: 0xe63329)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                    // 漫画网点装饰
+                    ComicDots()
+                        .opacity(0.35)
+                    Text("MANGA")
+                        .font(.system(size: 11, weight: .black, design: .rounded))
+                        .italic()
+                        .foregroundStyle(.white)
+                        .shadow(color: .black, radius: 0, x: 1, y: 1)
+                }
+                .frame(width: 54, height: 54)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color(hex: 0x1a1a1a), lineWidth: 2.5))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text("漫画主题")
+                            .font(.system(size: 14, weight: .black))
+                            .foregroundStyle(WebTheme.txt)
+                        if selected {
+                            Text("使用中")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color(hex: 0xe63329).opacity(0.16))
+                                .foregroundStyle(Color(hex: 0xe63329))
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                    }
+                    Text("热血·黑白漫画家")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0xe63329))
+                    Text("亮黄网点底、粗黑描边、漫画红按钮，连 3D 车模一起变漫画风")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(WebTheme.faint)
+                        .lineLimit(2)
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color(hex: 0xe63329))
+                }
+            }
+            .padding(10)
+            .background(WebTheme.card2)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(selected ? Color(hex: 0xe63329) : WebTheme.border, lineWidth: selected ? 2.5 : 0.6)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     /// 单个科技主题卡：预览渐变 + 发光符号，选中态整卡描边发光

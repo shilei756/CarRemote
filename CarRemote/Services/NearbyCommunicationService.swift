@@ -1,5 +1,8 @@
 import Foundation
 import UIKit
+#if canImport(Darwin)
+import Darwin
+#endif
 
 // =============================================================
 // 近程通信 · 行车记录仪文件导出（1.14.0）
@@ -86,9 +89,37 @@ public final class NearbyCommunicationService: ObservableObject {
     private static let pageSizeKey = "nearby.dvr.pagesize"
 
     private init() {
-        self.gateway = UserDefaults.standard.string(forKey: Self.gatewayKey) ?? "http://192.168.1.1"
+        // 1.14.6：默认网关改为车机热点最常见段 192.168.43.1（用户真机截图路由器地址）。
+        // 老用户若存的是错误的 https://192.168.1.1，探测时会自动纠正（见 buildCandidates / probe）。
+        let saved = UserDefaults.standard.string(forKey: Self.gatewayKey)
+        self.gateway = Self.cleanBase(saved) ?? "192.168.43.1"
         self.pageSize = UserDefaults.standard.object(forKey: Self.pageSizeKey) as? Int ?? 15
     }
+
+    /// 剥离协议头 / 路径，保留 host[:port]。
+    /// 根因修复：用户填 https://192.168.1.1，旧代码拼出 http://https://… 双协议头必超时。
+    private static func cleanBase(_ raw: String?) -> String? {
+        guard var s = raw?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        if let slash = s.firstIndex(of: "/") { s = String(s[..<slash]) }
+        s = s.trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? nil : s
+    }
+
+    /// 纯 host（去掉端口），用于网关去重与常见段扫描。
+    private static func hostOnly(_ raw: String?) -> String? {
+        guard var s = cleanBase(raw) else { return nil }
+        if let colon = s.lastIndex(of: ":"), Int(s[s.index(after: colon)...]) != nil {
+            s = String(s[..<colon])
+        }
+        return s.isEmpty ? nil : s
+    }
+
+    /// 常见车机热点网关段（真机截图为 192.168.43.1）。
+    private static let commonGateways = [
+        "192.168.43.1", "192.168.1.1", "192.168.0.1",
+        "192.168.137.1", "192.168.49.1", "10.0.0.1"
+    ]
 
     private func log(_ s: String) {
         DispatchQueue.main.async {
@@ -104,7 +135,9 @@ public final class NearbyCommunicationService: ObservableObject {
     public func probe() async -> Bool {
         await MainActor.run { self.isConnecting = true; self.lastError = nil }
         let candidates = Self.buildCandidates(from: gateway)
-        log("开始探测车机网关（\(candidates.count) 个候选地址）...")
+        let localIP = Self.localIPAddress() ?? "未获取"
+        log("本机局域网 IP：\(localIP)")
+        log("开始扫描 \(candidates.count) 个候选地址（已自动覆盖所有常见车机网关段，无需手填正确）...")
 
         struct Hit { let base: String; let code: Int; let bytes: Int }
         let hit: Hit? = await withTaskGroup(of: Hit?.self) { group in
@@ -113,7 +146,7 @@ public final class NearbyCommunicationService: ObservableObject {
                     guard let url = URL(string: base) else { return nil }
                     var req = URLRequest(url: url)
                     req.httpMethod = "GET"
-                    req.timeoutInterval = 4
+                    req.timeoutInterval = 2
                     do {
                         let (data, resp) = try await URLSession.shared.data(for: req)
                         return Hit(base: base, code: (resp as? HTTPURLResponse)?.statusCode ?? -1, bytes: data.count)
@@ -147,25 +180,54 @@ public final class NearbyCommunicationService: ObservableObject {
         return false
     }
 
-    /// 由网关地址生成候选（含常见 DVR 端口）
+    /// 由网关地址生成候选（含常见 DVR 端口 + 多个常见车机热点网关段）。
+    /// 1.14.6 关键修复：不再只信用户填的那一个地址——把常见车机热点网关段全扫一遍，
+    /// 因为真机截图证明网关是 192.168.43.1，而用户此前填的是 192.168.1.1。
     private static func buildCandidates(from raw: String) -> [String] {
-        var s = raw.trimmingCharacters(in: .whitespaces)
-        if !s.hasPrefix("http://") && !s.hasPrefix("https://") { s = "http://" + s }
-        guard var comp = URLComponents(string: s), let _ = comp.host else { return [s] }
-        let userPort = comp.port
+        var hosts: [String] = []
+        if let h = hostOnly(raw) { hosts.append(h) }
+        for g in commonGateways where !hosts.contains(g) { hosts.append(g) }
+
         var out: [String] = []
-        func add(_ port: Int?) {
-            var c = comp
-            c.scheme = "http"
-            c.port = port
-            c.path = ""
-            c.query = nil
-            c.fragment = nil
-            if let str = c.string, !out.contains(str) { out.append(str) }
+        for host in hosts {
+            // 用户若显式带端口，优先放第一个
+            if let cb = cleanBase(raw), let hostOnlyVal = hostOnly(raw),
+               cb == "\(hostOnlyVal)" || cb.hasPrefix("\(hostOnlyVal):"),
+               let c = URLComponents(string: "http://\(cb)"), let p = c.port {
+                let s = "http://\(host):\(p)/"
+                if !out.contains(s) { out.append(s) }
+            }
+            for p in [80, 8080, 8000, 9000, 8081, 5000, 8888, 8088] {
+                let s = "http://\(host):\(p)/"
+                if !out.contains(s) { out.append(s) }
+            }
         }
-        add(userPort)
-        for p in [80, 8080, 8000, 9000, 8081, 5000] { add(p) }
         return out
+    }
+
+    /// 获取本机在 WiFi 上的 IPv4 地址（用于诊断是否已连车机热点、IP 段是否匹配）
+    private static func localIPAddress() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let p = ptr {
+            let flags = Int32(p.pointee.ifa_flags)
+            let addr = p.pointee.ifa_addr.pointee
+            // 运行中 + IPv4 + 非回环
+            if (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING), Int32(addr.sa_family) == AF_INET {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+                if getnameinfo(p.pointee.ifa_addr, addrLen,
+                               &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostname)
+                    let name = String(cString: p.pointee.ifa_name)
+                    if name.hasPrefix("en") && ip != "127.0.0.1" { return ip }
+                }
+            }
+            ptr = p.pointee.ifa_next
+        }
+        return nil
     }
 
     /// 带错误码的探测日志，便于定位 ATS / 本地网络权限 / 端口问题
@@ -256,8 +318,9 @@ public final class NearbyCommunicationService: ObservableObject {
     // MARK: - 底层请求
 
     private func request(path: String, method: String, body: [String: Any]?) async -> Data? {
-        guard let base = URL(string: gateway),
-              let url = URL(string: path, relativeTo: base)?.absoluteURL else { log("地址无效"); return nil }
+        let baseStr = gateway.hasPrefix("http://") || gateway.hasPrefix("https://") ? gateway : "http://\(gateway)"
+        guard let base = URL(string: baseStr),
+              let url = URL(string: path, relativeTo: base)?.absoluteURL else { log("地址无效: \(gateway)"); return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 8
