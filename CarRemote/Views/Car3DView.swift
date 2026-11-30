@@ -32,6 +32,7 @@
 import UIKit
 import RealityKit
 import Combine
+import CarCore
 
 // MARK: - 可控部件
 
@@ -1068,7 +1069,7 @@ public final class Car3DView: UIView {
                 m.baseColor = .init(tint: comicTint.withAlphaComponent(baseAlpha))
                 m.metallic = .init(floatLiteral: 0)
                 m.roughness = .init(floatLiteral: 0.85)
-                m.clearcoat = 0
+                m.clearcoat = 0.0
             } else {
                 m.baseColor = .init(tint: UIColor(red: CGFloat(c[0]), green: CGFloat(c[1]),
                                                   blue: CGFloat(c[2]), alpha: baseAlpha))
