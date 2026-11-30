@@ -122,7 +122,7 @@ struct FlagChip: View {
 
 // MARK: - 控车按钮（网页版 .cbtn / .cbig）
 
-/// 网页版快捷按钮：白底圆钮 + 底部小标签；主控（开锁/闭锁）为 54px 描边大钮
+/// 快捷控车按键（1.14.5）：无圈圆角贴片——图标 + 文字直接排列，外壳由 AdaptiveGlassPill 提供液态玻璃
 struct ControlButtonView: View {
     let command: CarCommand
     var isPrimary = false
@@ -131,47 +131,25 @@ struct ControlButtonView: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // 1.14.5：改成参考图的「无圈圆角贴片」——图标 + 文字直接排列，不带圆形底/描边圈。
+            // 外壳由 AdaptiveGlassPill 提供（独立液态玻璃 / 贴片）。
+            VStack(spacing: 9) {
                 ZStack {
-                    // 主题下：按键本体整体换成主题渐变（QQ 式换肤，不只换描边）；
-                    // 经典模式：白底圆钮（.cbtn / .cbig 均为白底）
-                    if WebTheme.myth != nil {
-                        Circle()
-                            .fill(LinearGradient(
-                                colors: [WebTheme.blue, WebTheme.purple],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: isPrimary ? 54 : 46, height: isPrimary ? 54 : 46)
-                            .shadow(color: WebTheme.blue.opacity(isPrimary ? 0.35 : 0.22),
-                                    radius: isPrimary ? 14 : 8, x: 0, y: 4)
-                    } else {
-                        Circle()
-                            .fill(WebTheme.card)
-                            .frame(width: isPrimary ? 54 : 46, height: isPrimary ? 54 : 46)
-                        if isPrimary {
-                            // 大钮描边：开锁=绿、闭锁=灰（.cbig.unlock / .cbig.lock）
-                            Circle()
-                                .strokeBorder(borderColor, lineWidth: 2.5)
-                                .frame(width: 54, height: 54)
-                                .shadow(color: shadowColor, radius: 14, x: 0, y: 4)
-                        } else {
-                            Circle()
-                                .strokeBorder(WebTheme.border, lineWidth: 1)
-                                .frame(width: 46, height: 46)
-                                .shadow(color: Color(red: 15/255, green: 23/255, blue: 42/255).opacity(0.05), radius: 8, x: 0, y: 2)
-                        }
-                    }
                     if isExecuting {
                         ProgressView()
-                            .tint(WebTheme.myth != nil ? .white : iconColor)
+                            .tint(WebTheme.myth != nil ? WebTheme.blue : iconColor)
                     } else {
                         Image(systemName: displaySymbol)
-                            .font(.system(size: isPrimary ? 24 : 19, weight: .semibold))
-                            .foregroundStyle(WebTheme.myth != nil ? .white : iconColor)
+                            .font(.system(size: isPrimary ? 26 : 22, weight: .semibold))
+                            .foregroundStyle(WebTheme.myth != nil ? WebTheme.blue : iconColor)
                     }
                 }
+                .frame(height: 30)
                 Text(command.displayName)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(WebTheme.myth != nil ? WebTheme.blue : WebTheme.muted)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(WebTheme.txt)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .accessibilityLabel("\(command.displayName)\(command.isDangerous ? "，高危操作" : "")")
@@ -215,9 +193,10 @@ struct AdaptiveGlassPill: ViewModifier {
     let isDetached: Bool
 
     func body(content: Content) -> some View {
+        // 拆开：留白 + 独立玻璃贴片；贴片化：不加任何外壳，回到整条/整卡里的裸按键（一开始那样）
         content
-            .padding(.vertical, 10)
-            .padding(.horizontal, 4)
+            .padding(.vertical, isDetached ? 10 : 0)
+            .padding(.horizontal, isDetached ? 4 : 0)
             .modifier(PillShell(isDetached: isDetached))
     }
 
@@ -229,12 +208,6 @@ struct AdaptiveGlassPill: ViewModifier {
                 content.liquidGlassPill()
             } else {
                 content
-                    .background(WebTheme.card2.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(WebTheme.border, lineWidth: 1)
-                    )
             }
         }
     }

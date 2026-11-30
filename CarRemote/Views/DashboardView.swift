@@ -626,12 +626,31 @@ struct DashboardView: View {
 
     private var quickControlsCard: some View {
         let commands = settings.visibleQuickCommands
+        // 全部按键都处于「贴片化」→ 恢复最初的一整条胶囊（用户：切回贴片要像一开始那样）
+        let allAttached = commands.allSatisfy { !settings.isCommandDetached($0) }
         return Group {
             if commands.isEmpty {
                 EmptyView()
+            } else if allAttached {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(commands.enumerated()), id: \.element) { _, command in
+                        ControlButtonView(
+                            command: command,
+                            isPrimary: command == .unlockDoor
+                                || command == .oneKeyLock
+                                || command == .lockDoor,
+                            isExecuting: viewModel.executingCommand == command
+                        ) {
+                            viewModel.execute(command)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.vertical, 14)
+                .padding(.horizontal, 8)
+                .controlBarStyle()
             } else {
-                // 1.14.4：按键布局、顺序、位置保持不变，仅按「每个指令是否被拆开」决定外观：
-                //   拆开 → 该按键单独一块液态玻璃；未拆 → 浅色贴片块。
+                // 1.14.5：有按键被拆开 → 拆开的各自独立玻璃，其余裸按键保持同一行（位置不变）
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(commands.enumerated()), id: \.element) { _, command in
                         ControlButtonView(
@@ -1166,33 +1185,23 @@ struct CompactControlButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // 1.14.5：无圈圆角贴片——图标 + 文字直接排列，不带圆形底/描边圈
+            VStack(spacing: 8) {
                 ZStack {
-                    // 主题下按键整体换主题色（渐变+白图标），经典模式用卡片底+语义色图标
-                    if WebTheme.myth != nil {
-                        Circle()
-                            .fill(LinearGradient(
-                                colors: [WebTheme.blue, WebTheme.purple],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 40, height: 40)
-                    } else {
-                        Circle()
-                            .fill(WebTheme.card2)
-                            .frame(width: 40, height: 40)
-                    }
                     if isExecuting {
                         ProgressView()
-                            .scaleEffect(0.7)
-                            .tint(WebTheme.myth != nil ? .white : iconColor)
+                            .scaleEffect(0.8)
+                            .tint(WebTheme.myth != nil ? WebTheme.blue : iconColor)
                     } else {
                         Image(systemName: command.sfSymbol)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(WebTheme.myth != nil ? .white : iconColor)
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(WebTheme.myth != nil ? WebTheme.blue : iconColor)
                     }
                 }
+                .frame(height: 26)
                 Text(command.displayName)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(WebTheme.myth != nil ? WebTheme.blue : WebTheme.muted)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(WebTheme.txt)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
