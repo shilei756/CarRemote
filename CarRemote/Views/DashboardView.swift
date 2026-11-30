@@ -62,6 +62,8 @@ struct DashboardView: View {
     @State private var nameDraft = ""
     @State private var refreshFeedback: RefreshFeedback?
     @State private var queryingStatus = false
+    /// 1.13.1：控车页滚动状态，驱动 3D 车模滚动时暂停渲染，根治掉帧
+    @StateObject private var scrollMonitor = ScrollActivityMonitor()
 
     private var settings: AppSettings { SharedStore.loadSettings() }
 
@@ -144,10 +146,15 @@ struct DashboardView: View {
                             loadingOrEmpty
                         }
                         Spacer(minLength: 32)
+                        // 1.13.1：零尺寸探针，监听父 ScrollView 拖拽状态，
+                        // 滚动时暂停 3D 车模渲染，根治控车页掉帧
+                        ScrollActivityProbe(monitor: scrollMonitor)
+                            .frame(width: 0, height: 0)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 0)
                 }
+            .scrollMonitor(scrollMonitor)
             .refreshable {
                 await appState.refreshStatus()
             }

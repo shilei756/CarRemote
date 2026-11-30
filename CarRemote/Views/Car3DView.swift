@@ -484,6 +484,7 @@ public final class Car3DView: UIView {
         if showcaseCancellable == nil {
             showcaseCancellable = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] ev in
                 guard let self, self.isShowcase, self.viewMode == .exterior else { return }
+                guard !self.renderSuspended else { return }   // 1.13.1：滚动暂停期间不累积角度
                 guard CACurrentMediaTime() - self.lastUserOrbitTime > 5 else { return }
                 // 1.12.1：角度按真实 deltaTime 累加（转速恒定，29 秒/圈），
                 // 但 applyOrbitCamera 里的 fittedRadius 要遍历取景点两遍，
@@ -502,6 +503,21 @@ public final class Car3DView: UIView {
     /// 用户手动旋转/缩放 → 暂停展示自转 5 秒
     private func noteUserOrbitInteraction() {
         if isShowcase { lastUserOrbitTime = CACurrentMediaTime() }
+    }
+
+    /// 1.13.1：控车页滚动期间暂停渲染，根治「只有控车页滑起来掉帧」。
+    /// 只挂起渲染 session 与逐帧订阅，画面定格在最后一帧；滚动结束后恢复，
+    /// 视角/state 全部保留，画质与内容完全不变。
+    private var renderSuspended = false
+    public func setRenderingSuspended(_ suspended: Bool) {
+        guard !isRetired, suspended != renderSuspended else { return }
+        renderSuspended = suspended
+        if suspended {
+            arView.session.pause()
+        } else if let config = arView.session.configuration {
+            // nonAR 模式用 pause 前的同一份 configuration 恢复渲染循环
+            arView.session.run(config)
+        }
     }
 
     public func setOrbit(azimuth: Float? = nil, elevation: Float? = nil, radius: Float? = nil) {

@@ -1,6 +1,7 @@
 import SwiftUI
 import RealityKit
 import CarCore
+import Combine
 
 // =============================================================
 // 3D 车模舞台（智慧云控风格交互）
@@ -239,6 +240,8 @@ struct CarModel3DRepresentable: UIViewRepresentable {
     /// 1.6.0：座舱第一视角锁定 —— 禁用全景展示自转、不挂手势识别器，
     /// 避免用户拖拽把相机拉出车外、把车内视角转坏。
     var cockpitLocked = false
+    /// 1.13.1：控车页滚动状态（nil = 不在控车页/不感知滚动）
+    var scrollMonitor: ScrollActivityMonitor? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(state: state)
@@ -249,6 +252,8 @@ struct CarModel3DRepresentable: UIViewRepresentable {
         view.backgroundColor = .clear
         context.coordinator.view = view
         context.coordinator.allowsVerticalRotation = verticalPanRotates
+        // 1.13.1：订阅控车页滚动，滚动期间暂停 ARView 渲染根治掉帧
+        context.coordinator.bindScrollMonitor(scrollMonitor, to: view)
 
         // 「我的爱车」GLB 官方模：主页展示模式（对齐其主页陈列）——
         // 初始斜前视角 + 缓慢自转，拖拽/捏合暂停、闲置 5 秒恢复。
@@ -337,6 +342,7 @@ struct CarModel3DRepresentable: UIViewRepresentable {
     /// 旧版缺这一步，换模型重建 ARView 时旧场景仍逐帧回调，新旧两个
     /// RealityKit 场景争用主线程 → 3D 档点座舱卡死（2D 档无旧 ARView 故正常）。
     static func dismantleUIView(_ uiView: Car3DView, coordinator: Coordinator) {
+        coordinator.scrollCancellable?.cancel()
         uiView.prepareForRemoval()
         coordinator.state.detach()
         coordinator.view = nil
@@ -347,6 +353,22 @@ struct CarModel3DRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let state: Car3DModelState
         weak var view: Car3DView?
+
+        /// 1.13.1：订阅控车页滚动状态，直接驱动 ARView 暂停/恢复渲染
+        private var scrollCancellable: AnyCancellable?
+        func bindScrollMonitor(_ monitor: ScrollActivityMonitor?, to view: Car3DView) {
+            scrollCancellable?.cancel()
+            guard let monitor else {
+                view.setRenderingSuspended(false)
+                return
+            }
+            scrollCancellable = monitor.$isScrolling
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak view] scrolling in
+                    view?.setRenderingSuspended(scrolling)
+                }
+        }
 
         private enum PanDirection { case horizontal, vertical }
         private var panDirection: PanDirection?
@@ -523,6 +545,9 @@ struct CarVisual3DStage: View {
         return false
     }
 
+    /// 1.13.1：控车页滚动状态（自定义 EnvironmentKey，未注入时为 nil，不会崩）
+    @Environment(\.scrollMonitor) private var scrollMonitor
+
     /// 是否处于车内（座舱）视角
     private var cockpitInterior: Bool {
         if case .managed(let interior) = cockpitStage { return interior }
@@ -539,7 +564,8 @@ struct CarVisual3DStage: View {
                         ZStack {
                             CarModel3DRepresentable(state: model, modelName: name,
                                                     verticalPanRotates: isGLBModel && !(cockpitInterior || cockpitOverride),
-                                                    cockpitLocked: cockpitInterior || cockpitOverride)
+                                                    cockpitLocked: cockpitInterior || cockpitOverride,
+                                                    scrollMonitor: scrollMonitor)
                                 // 1.8.0：父层已按「外/内」把换模型车型拆成独立
                                 // 舞台实例，本实例生命周期内 name 恒定，此 id 不再
                                 // 变化 → 绝不会在同一个 ARView 中途换 GLB。
