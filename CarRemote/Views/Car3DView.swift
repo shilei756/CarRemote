@@ -520,37 +520,33 @@ public final class Car3DView: UIView {
         renderSuspended = suspended
         if suspended {
             // 1.14.0 根治：session.pause() 对 nonAR ARView 无效，Metal 渲染照跑。
-            // 先把当前画面截成静态图盖住，再把 ARView 从视图层级摘除——
+            // 用预缓存的静态快照盖住，再把 ARView 从视图层级摘除——
             // 视图脱离 window 后 RealityKit 才会真正停止逐帧渲染，滚动不再掉帧。
-            if frozenSnapshot == nil, let snap = try? arView.snapshot() {
-                let iv = UIImageView(image: snap)
-                iv.frame = arView.frame
-                iv.contentMode = .scaleAspectFit
-                iv.backgroundColor = .clear
-                iv.isUserInteractionEnabled = false
-                insertSubview(iv, aboveSubview: arView)
-                frozenSnapshot = iv
+            if let snap = frozenSnapshot {
+                snap.frame = bounds
+                snap.isHidden = false
+                bringSubviewToFront(snap)
             }
             if frozenSnapshot != nil {
                 arView.removeFromSuperview()   // 脱离 window → Metal 渲染循环停止
             }
             arView.session.pause()
         } else {
-            // 重新挂回 ARView（原有 Auto Layout 约束随视图回归自动恢复），
-            // 移除快照，恢复渲染与相机（视角/state 全部保留）。
+            // 重新挂回 ARView，隐藏快照，恢复渲染与相机（视角/state 全部保留）。
             if arView.superview == nil {
                 addSubview(arView)
                 sendSubviewToBack(arView)
                 NSLayoutConstraint.activate(arViewConstraints)
             }
-            frozenSnapshot?.removeFromSuperview()
-            frozenSnapshot = nil
+            frozenSnapshot?.isHidden = true
             if let config = arView.session.configuration {
                 arView.session.run(config)
             }
             if bounds.width > 0, cameraEntity != nil, viewMode == .exterior {
                 applyOrbitCamera()
             }
+            // 恢复渲染后刷新快照，使下一次冻结叮到的是当前角度
+            refreshFrozenSnapshot()
         }
     }
 
@@ -1179,7 +1175,30 @@ public final class Car3DView: UIView {
         autoFrame = true
         setCameraFOV(Self.defaultFOV)
         applyOrbitCamera()
+        // 1.14.0：模型就位后异步预缓存一张快照，供滚动冻结期顶替渲染
+        refreshFrozenSnapshot()
         return true
+    }
+
+    /// 1.14.0：异步截取当前画面缓存为静态视图。iOS 26 SDK 的 snapshot 改为
+    /// completion 回调形式，这里在主线程完成后把它盖到 ARView 上（平时隐藏）。
+    private func refreshFrozenSnapshot() {
+        arView.snapshot(saveToHDR: false) { [weak self] img in
+            guard let self, let img else { return }
+            DispatchQueue.main.async {
+                guard !self.isRetired else { return }
+                self.frozenSnapshot?.removeFromSuperview()
+                let iv = UIImageView(image: img)
+                iv.frame = self.bounds
+                iv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                iv.contentMode = .scaleAspectFit
+                iv.backgroundColor = .clear
+                iv.isUserInteractionEnabled = false
+                iv.isHidden = true
+                self.insertSubview(iv, aboveSubview: self.arView)
+                self.frozenSnapshot = iv
+            }
+        }
     }
 
     public func clearModel() {
