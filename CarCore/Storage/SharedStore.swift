@@ -444,6 +444,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 开启后，小组件上的高危指令（开锁/闭锁/一键闭锁/点火/熄火）需在 8 秒内
     /// 再点一次同一按钮才真正下发；第一次点按只写待确认状态并提示「再点一次确认」。
     public var widgetGuardEnabled: Bool
+    /// 1.14.2 车况贴片紧凑：更新时间齐平到空调温度行，压缩贴片高度（默认开）
+    public var compactStatusCard: Bool
+    /// 1.14.2 控车按键独立化：每个按键单独一个液态玻璃个体（默认开）；关闭则贴片化合并为一条
+    public var detachedControlButtons: Bool
+    /// 1.14.2 主页显示空调「新版/官方」切换（默认关，改到「我的」里选）
+    public var showACModeOnHome: Bool
 
     private enum CodingKeys: String, CodingKey {
         case confirmGateCommands, siriEnabledCommands, siriMasterEnabled,
@@ -451,7 +457,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
              quickCommands, moreCommands, moreTools,
              hiddenQuickCommands, hiddenMoreCommands, hiddenTools,
              tankCapacityL, car3DEnabled, uiScale, vehicleAlertEnabled,
-             widgetGuardEnabled
+             widgetGuardEnabled, compactStatusCard, detachedControlButtons,
+             showACModeOnHome
     }
 
     public init(confirmGateCommands: Set<String>,
@@ -471,7 +478,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 car3DEnabled: Bool = true,
                 uiScale: Double = 1.0,
                 vehicleAlertEnabled: Bool = false,
-                widgetGuardEnabled: Bool = false) {
+                widgetGuardEnabled: Bool = false,
+                compactStatusCard: Bool = true,
+                detachedControlButtons: Bool = true,
+                showACModeOnHome: Bool = false) {
         self.confirmGateCommands = confirmGateCommands
         self.siriEnabledCommands = siriEnabledCommands
         self.siriMasterEnabled = siriMasterEnabled
@@ -490,6 +500,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.uiScale = uiScale
         self.vehicleAlertEnabled = vehicleAlertEnabled
         self.widgetGuardEnabled = widgetGuardEnabled
+        self.compactStatusCard = compactStatusCard
+        self.detachedControlButtons = detachedControlButtons
+        self.showACModeOnHome = showACModeOnHome
     }
 
     /// 旧数据兼容解码：新增字段缺省时给默认值，避免老用户设置丢失
@@ -523,6 +536,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         uiScale = try container.decodeIfPresent(Double.self, forKey: .uiScale) ?? 1.0
         vehicleAlertEnabled = try container.decodeIfPresent(Bool.self, forKey: .vehicleAlertEnabled) ?? false
         widgetGuardEnabled = try container.decodeIfPresent(Bool.self, forKey: .widgetGuardEnabled) ?? false
+        // 1.14.2 布局开关：老用户升级后默认启用新布局（紧凑贴片 + 独立玻璃按键 + 隐藏主页空调切换）
+        compactStatusCard = try container.decodeIfPresent(Bool.self, forKey: .compactStatusCard) ?? true
+        detachedControlButtons = try container.decodeIfPresent(Bool.self, forKey: .detachedControlButtons) ?? true
+        showACModeOnHome = try container.decodeIfPresent(Bool.self, forKey: .showACModeOnHome) ?? false
     }
 
     // MARK: 自定义顺序的解析（含补齐/过滤非法值，保证渲染永远有内容）

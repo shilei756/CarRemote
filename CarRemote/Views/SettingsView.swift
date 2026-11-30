@@ -299,6 +299,12 @@ struct SettingsView: View {
                 LayoutEditorSheet(isPushed: true, viewModel: DashboardViewModel(appState: appState))
             }
             rowDivider
+            // 1.14.2 界面布局：贴片化/独立化、车况紧凑、主页空调切换
+            linkRow(symbol: "rectangle.on.rectangle.angled", tint: Color.cyan,
+                    title: "界面布局", subtitle: "液态玻璃 / 按键独立化 / 车况贴片紧凑") {
+                UILayoutSettingsPage(settings: $settings)
+            }
+            rowDivider
             // 防误触确认（App 内控车）
             linkRow(symbol: "hand.raised.fill", tint: Color.orange,
                     title: "防误触确认", subtitle: "开锁等操作前需二次确认，按需开启") {
@@ -745,6 +751,72 @@ struct DisclaimerPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .glassCard(radius: 14)
+    }
+}
+
+// MARK: - 界面布局子页（1.14.2）
+
+/// 控车页布局偏好：按键独立化 / 车况贴片紧凑 / 主页空调切换。
+/// 全部即时保存到 AppSettings，返回控车页即生效。
+struct UILayoutSettingsPage: View {
+    @Binding var settings: AppSettings
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { settings.detachedControlButtons },
+                    set: { settings.detachedControlButtons = $0; save() }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("按键独立化（液态玻璃）")
+                            .font(.system(size: 14.5, weight: .medium))
+                        Text("开：每个控车按键各自一块液态玻璃；关：合并为一条贴片")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(WebTheme.faint)
+                    }
+                }
+                .tint(WebTheme.blue)
+
+                Toggle(isOn: Binding(
+                    get: { settings.compactStatusCard },
+                    set: { settings.compactStatusCard = $0; save() }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("车况贴片紧凑")
+                            .font(.system(size: 14.5, weight: .medium))
+                        Text("开：更新时间齐平到空调温度行，贴片上移更省空间")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(WebTheme.faint)
+                    }
+                }
+                .tint(WebTheme.blue)
+
+                Toggle(isOn: Binding(
+                    get: { settings.showACModeOnHome },
+                    set: { settings.showACModeOnHome = $0; save() }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("主页显示空调版本切换")
+                            .font(.system(size: 14.5, weight: .medium))
+                        Text("开：在「更多控车」标题行显示新版/官方；关：仅在本页选择")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(WebTheme.faint)
+                    }
+                }
+                .tint(WebTheme.blue)
+            } header: {
+                Text("控车页布局")
+            } footer: {
+                Text("空调「新版 / 官方」链路始终可在「我的 → 新版空调开通」里切换；此处只控制是否在控车主页显示该切换。")
+            }
+        }
+        .hideScrollBackground()
+        .inlineTitle("界面布局")
+    }
+
+    private func save() {
+        SharedStore.saveSettings(settings)
     }
 }
 

@@ -252,6 +252,20 @@ extension View {
             self.webCard(radius: radius)
         }
     }
+
+    /// 1.14.2 独立按键液态玻璃：每个控车按键单独一个胶囊玻璃个体。
+    /// iOS 26 用 Liquid Glass 胶囊（默认形状即胶囊），旧系统回退半透明白卡 + 描边。
+    @ViewBuilder
+    func liquidGlassPill() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect()
+        } else {
+            self.background(WebTheme.card.opacity(0.85))
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(WebTheme.border, lineWidth: 1))
+                .shadow(color: WebTheme.cardShadow, radius: 8, x: 0, y: 2)
+        }
+    }
 }
 
 // MARK: - 等宽数字（.num: font-variant-numeric: tabular-nums）

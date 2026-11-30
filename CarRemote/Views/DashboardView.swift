@@ -551,9 +551,9 @@ struct DashboardView: View {
                         rows: 2, cols: 38, height: 15,
                         colorHex: DotMatrixColorStore.hex
                     )
-                    // 空调设定
-                    if status.acTempC != nil {
-                        HStack(spacing: 4) {
+                    // 空调设定 + 更新时间（1.14.2 紧凑贴片：更新时间齐平到空调行右侧，省一行高度）
+                    HStack(spacing: 4) {
+                        if status.acTempC != nil {
                             Image(systemName: "snowflake")
                                 .font(.system(size: 11))
                                 .foregroundStyle(WebTheme.blue)
@@ -561,16 +561,24 @@ struct DashboardView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(WebTheme.txt)
-                            Spacer()
+                        }
+                        Spacer(minLength: 4)
+                        if settings.compactStatusCard {
+                            Text("更新于 \(updatedTimeText)")
+                                .font(.system(size: 10))
+                                .monospacedDigit()
+                                .foregroundStyle(WebTheme.faint)
                         }
                     }
-                    // 更新时间
-                    HStack {
-                        Spacer()
-                        Text("更新于 \(updatedTimeText)")
-                            .font(.system(size: 10))
-                            .monospacedDigit()
-                            .foregroundStyle(WebTheme.faint)
+                    // 非紧凑模式：更新时间单独一行（旧布局，供「我的」里切换）
+                    if !settings.compactStatusCard {
+                        HStack {
+                            Spacer()
+                            Text("更新于 \(updatedTimeText)")
+                                .font(.system(size: 10))
+                                .monospacedDigit()
+                                .foregroundStyle(WebTheme.faint)
+                        }
                     }
                 }
 
@@ -618,10 +626,31 @@ struct DashboardView: View {
 
     private var quickControlsCard: some View {
         let commands = settings.visibleQuickCommands
+        let detached = settings.detachedControlButtons
         return Group {
             if commands.isEmpty {
                 EmptyView()
+            } else if detached {
+                // 1.14.2 独立化：每个按键单独一个液态玻璃个体
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(commands.enumerated()), id: \.element) { _, command in
+                        ControlButtonView(
+                            command: command,
+                            isPrimary: command == .unlockDoor
+                                || command == .oneKeyLock
+                                || command == .lockDoor,
+                            isExecuting: viewModel.executingCommand == command
+                        ) {
+                            viewModel.execute(command)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 4)
+                        .liquidGlassPill()
+                    }
+                }
             } else {
+                // 贴片化：全部按键合并为一条液态玻璃胶囊（旧布局）
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(Array(commands.enumerated()), id: \.element) { _, command in
                         ControlButtonView(
@@ -647,29 +676,31 @@ struct DashboardView: View {
 
     private var moreControlsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 标题行：更多控车 + 空调控制（新版/官方版切换）与标题同行对齐
-            // 开通状态提示放在「空调」左侧（横排，不挤右侧）
+            // 标题行：更多控车（1.14.2 默认去掉主页「新版/官方」空调切换，改到「我的」里选；
+            // 需要时可在「我的 → 界面布局」重新打开 showACModeOnHome）
             HStack(spacing: 8) {
                 Text("更多控车")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(WebTheme.txt)
                 Spacer(minLength: 8)
-                if viewModel.acMode == .new {
-                    // 开通剩余日期（已开通才显示），位于「空调」左侧
-                    if let days = viewModel.acRemainingDays {
-                        Text("剩余 \(days) 天")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(days <= 1 ? WebTheme.red : WebTheme.green)
-                    } else {
-                        Text("需开通")
-                            .font(.system(size: 9))
-                            .foregroundStyle(WebTheme.amber)
+                if settings.showACModeOnHome {
+                    if viewModel.acMode == .new {
+                        // 开通剩余日期（已开通才显示），位于「空调」左侧
+                        if let days = viewModel.acRemainingDays {
+                            Text("剩余 \(days) 天")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(days <= 1 ? WebTheme.red : WebTheme.green)
+                        } else {
+                            Text("需开通")
+                                .font(.system(size: 9))
+                                .foregroundStyle(WebTheme.amber)
+                        }
                     }
+                    Text("空调")
+                        .font(.system(size: 10))
+                        .foregroundStyle(WebTheme.faint)
+                    acModeSlider
                 }
-                Text("空调")
-                    .font(.system(size: 10))
-                    .foregroundStyle(WebTheme.faint)
-                acModeSlider
             }
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5),
