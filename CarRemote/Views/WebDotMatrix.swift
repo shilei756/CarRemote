@@ -81,7 +81,11 @@ struct WebDotMatrix: View {
     }
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        // 1.12.1：脉冲光带缓慢扫过（周期约 2.9 秒），无需 60fps 逐帧重绘。
+        // 旧版 TimelineView(.animation) 让油量+电压两个 Canvas 每帧各画 76 个
+        // 圆角矩形，滚动控车页时与 ScrollView 争主线程 → 明显卡顿。
+        // 改为 10fps 定时刷新，扫光依旧平滑，主线程负担降低约 6 倍。
+        TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
             Canvas { ctx, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 let gap: CGFloat = 1.6

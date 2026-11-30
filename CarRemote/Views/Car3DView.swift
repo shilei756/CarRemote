@@ -466,6 +466,8 @@ public final class Car3DView: UIView {
     public var isShowcase = false
     private var showcaseCancellable: Cancellable?
     private var lastUserOrbitTime: CFTimeInterval = 0
+    /// 1.12.1：自转相机重算节流累加器（见 enableShowcase 的 Update 订阅）
+    private var showcaseAccum: Double = 0
     /// 1.8.0：视图已被 UIViewRepresentable.dismantleUIView 标记移除。
     /// 后台 GLB 解析完成时据此丢弃结果，避免把模型挂到废弃的 ARView 上。
     private(set) var isRetired = false
@@ -483,9 +485,16 @@ public final class Car3DView: UIView {
             showcaseCancellable = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] ev in
                 guard let self, self.isShowcase, self.viewMode == .exterior else { return }
                 guard CACurrentMediaTime() - self.lastUserOrbitTime > 5 else { return }
-                // 舒缓展示自转（约 29 秒/圈），自动取景保持整车入画
+                // 1.12.1：角度按真实 deltaTime 累加（转速恒定，29 秒/圈），
+                // 但 applyOrbitCamera 里的 fittedRadius 要遍历取景点两遍，
+                // 逐帧重算是滑动卡顿的来源之一。节流到约 12fps 更新相机，
+                // 视觉上依旧顺滑，主线程占用大幅下降。
                 self.orbitAzimuth += Float(ev.deltaTime) * 0.22
-                self.applyOrbitCamera()
+                self.showcaseAccum += ev.deltaTime
+                if self.showcaseAccum >= 1.0 / 12.0 {
+                    self.showcaseAccum = 0
+                    self.applyOrbitCamera()
+                }
             }
         }
     }
