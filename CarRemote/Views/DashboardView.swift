@@ -58,6 +58,7 @@ struct DashboardView: View {
     }
 
     @State private var showWallpaperSheet = false
+    @State private var showNearbyCommunication = false
     @State private var showNameEditor = false
     @State private var nameDraft = ""
     @State private var refreshFeedback: RefreshFeedback?
@@ -922,10 +923,18 @@ struct DashboardView: View {
                                 }
                             }
                         }
+                        // 1.14.0 近程通信：连车机 WiFi 导出行车记录仪（固定入口，不随布局编辑隐藏）
+                        moreToolTile(name: "近程通信", symbol: "wave.3.right.circle.fill",
+                                     color: WebTheme.blue) {
+                            showNearbyCommunication = true
+                        }
                     }
                     .padding(.top, 4)
                 }
             }
+        }
+        .sheet(isPresented: $showNearbyCommunication) {
+            NearbyCommunicationView()
         }
         .sheet(isPresented: $showWallpaperSheet) {
             WallpaperSheet()

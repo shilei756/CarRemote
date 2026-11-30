@@ -41,6 +41,8 @@
 	<false/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>保存 360 全景照片到相册时使用</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>近程通信需要连接车机 WiFi 读取行车记录仪视频，请在系统设置中允许本 App 访问本地网络</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
