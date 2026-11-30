@@ -99,18 +99,87 @@ public final class NearbyCommunicationService: ObservableObject {
 
     public func clearLogs() { logs.removeAll(); lastError = nil }
 
-    /// 探测网关是否可达（对着根路径发 GET，只要 HTTP 有响应即视为可达）
+    /// 探测网关是否可达：并行尝试常用端口，找到可达的自动切换地址
     @discardableResult
     public func probe() async -> Bool {
         await MainActor.run { self.isConnecting = true; self.lastError = nil }
-        log("探测网关 \(gateway) ...")
-        let ok = await request(path: "/", method: "GET", body: nil) != nil
+        let candidates = Self.buildCandidates(from: gateway)
+        log("开始探测车机网关（\(candidates.count) 个候选地址）...")
+
+        struct Hit { let base: String; let code: Int; let bytes: Int }
+        let hit: Hit? = await withTaskGroup(of: Hit?.self) { group in
+            for base in candidates {
+                group.addTask {
+                    guard let url = URL(string: base) else { return nil }
+                    var req = URLRequest(url: url)
+                    req.httpMethod = "GET"
+                    req.timeoutInterval = 4
+                    do {
+                        let (data, resp) = try await URLSession.shared.data(for: req)
+                        return Hit(base: base, code: (resp as? HTTPURLResponse)?.statusCode ?? -1, bytes: data.count)
+                    } catch {
+                        self.logProbeError(base, error)
+                        return nil
+                    }
+                }
+            }
+            var first: Hit?
+            for await r in group { if first == nil, let r = r { first = r } }
+            group.cancelAll()
+            return first
+        }
+
+        if let h = hit {
+            log("✓ 网关可达 \(h.base) → HTTP \(h.code), \(h.bytes) B")
+            if h.base != gateway {
+                await MainActor.run { self.gateway = h.base }
+                log("已自动切换网关为 \(h.base)")
+            }
+            await MainActor.run { self.isConnecting = false; self.lastError = nil }
+            return true
+        }
+
         await MainActor.run {
             self.isConnecting = false
-            self.lastError = ok ? nil : "连不上网关，请确认已连接车机 WiFi，且地址/端口正确"
+            self.lastError = "连不上车机网关。请依次确认：①手机已连车机 WiFi；②系统「设置 → 长安控车 → 本地网络」已开启；③网关地址/端口正确"
         }
-        log(ok ? "✓ 网关可达" : "✗ 网关不可达")
-        return ok
+        log("✗ 所有候选网关均不可达")
+        return false
+    }
+
+    /// 由网关地址生成候选（含常见 DVR 端口）
+    private static func buildCandidates(from raw: String) -> [String] {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        if !s.hasPrefix("http://") && !s.hasPrefix("https://") { s = "http://" + s }
+        guard var comp = URLComponents(string: s), let _ = comp.host else { return [s] }
+        let userPort = comp.port
+        var out: [String] = []
+        func add(_ port: Int?) {
+            var c = comp
+            c.scheme = "http"
+            c.port = port
+            c.path = ""
+            c.query = nil
+            c.fragment = nil
+            if let str = c.string, !out.contains(str) { out.append(str) }
+        }
+        add(userPort)
+        for p in [80, 8080, 8000, 9000, 8081, 5000] { add(p) }
+        return out
+    }
+
+    /// 带错误码的探测日志，便于定位 ATS / 本地网络权限 / 端口问题
+    private func logProbeError(_ base: String, _ error: Error) {
+        let ns = error as NSError
+        var hint = ""
+        switch ns.code {
+        case -1022: hint = "（ATS 拦截明文 HTTP）"
+        case -1004: hint = "（主机不可达：本地网络权限未开或服务未监听该端口）"
+        case -1001: hint = "（超时）"
+        case -1003: hint = "（找不到主机：网关地址可能不对）"
+        default: break
+        }
+        log("✗ \(base) [\(ns.code)/\(ns.domain)] \(ns.localizedDescription)\(hint)")
     }
 
     /// 拉取文件列表（分页；把多页合并）
@@ -202,7 +271,8 @@ public final class NearbyCommunicationService: ObservableObject {
             log("\(method) \(path) → HTTP \(code), \(data.count) B")
             return data
         } catch {
-            log("✗ \(error.localizedDescription)")
+            let ns = error as NSError
+            log("✗ 请求失败 [\(ns.code)/\(ns.domain)] \(ns.localizedDescription)")
             return nil
         }
     }

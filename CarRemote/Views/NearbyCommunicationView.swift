@@ -63,6 +63,13 @@ struct NearbyCommunicationView: View {
                     .font(.system(size: 12))
             }
             .foregroundStyle(WebTheme.amber)
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "hand.raised.fingers.spread")
+                    .font(.system(size: 12))
+                Text("首次探测会弹出「本地网络」权限框，请点允许；若之前点过拒绝，请到「设置 → 长安控车 → 本地网络」开启")
+                    .font(.system(size: 12))
+            }
+            .foregroundStyle(WebTheme.amber)
         }
         .padding(14)
         .background(WebTheme.card)
