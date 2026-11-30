@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import SystemConfiguration
 
 // =============================================================
 // 近程通信 · 行车记录仪文件导出（1.14.0）
@@ -99,18 +98,6 @@ public final class NearbyCommunicationService: ObservableObject {
     }
 
     public func clearLogs() { logs.removeAll(); lastError = nil }
-
-    /// 当前 WiFi 的 SSID（需 Access WiFi Information 权限；失败返回 nil，
-    /// 引导用户手动确认已连车机热点）
-    public func currentSSID() -> String? {
-        guard let interfaces = CNCopySupportedInterfaces() as? [CFString] else { return nil }
-        for iface in interfaces {
-            guard let info = CNCopyCurrentNetworkInfo(iface) as? [String: Any],
-                  let ssid = info[kCNNetworkInfoKeySSID as String] as? String else { continue }
-            return ssid
-        }
-        return nil
-    }
 
     /// 探测网关是否可达（对着根路径发 GET，只要 HTTP 有响应即视为可达）
     @discardableResult

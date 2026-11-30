@@ -14,7 +14,6 @@ struct NearbyCommunicationView: View {
     @State private var showShare = false
     @State private var shareURLs: [URL] = []
     @State private var showGatewayEditor = false
-    @State private var ssid: String? = nil
 
     var body: some View {
         NavStack {
@@ -31,7 +30,6 @@ struct NearbyCommunicationView: View {
             .background(WebConsoleBackground().ignoresSafeArea())
             .navigationTitle("近程通信")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { ssid = svc.currentSSID() }
             .sheet(isPresented: $showShare) {
                 ShareSheet(items: shareURLs)
             }
@@ -61,10 +59,10 @@ struct NearbyCommunicationView: View {
             HStack(spacing: 6) {
                 Image(systemName: "wifi")
                     .font(.system(size: 12))
-                Text(ssid.map { "当前 WiFi：\($0)" } ?? "未获取到当前 WiFi 名称（请确认已授予位置/本地网络权限）")
+                Text("请到系统「设置 → 无线局域网」确认已连接车机热点")
                     .font(.system(size: 12))
             }
-            .foregroundStyle(ssid == nil ? WebTheme.amber : WebTheme.green)
+            .foregroundStyle(WebTheme.amber)
         }
         .padding(14)
         .background(WebTheme.card)
@@ -85,7 +83,7 @@ struct NearbyCommunicationView: View {
                     .foregroundStyle(WebTheme.blue)
             }
             Text(svc.gateway)
-                .font(.system(size: 13, design: .mono))
+                .font(.system(size: 13).monospaced())
                 .foregroundStyle(WebTheme.muted)
             Text("默认 192.168.1.1。若你的车机热点网关不同，点「修改」改成实际地址（可在手机 WiFi 详情里看「路由器/IP 地址」）。")
                 .font(.system(size: 11))
@@ -224,7 +222,7 @@ struct NearbyCommunicationView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(svc.logs, id: \.self) { line in
                         Text(line)
-                            .font(.system(size: 11, design: .mono))
+                            .font(.system(size: 11).monospaced())
                             .foregroundStyle(WebTheme.muted)
                             .textSelection(.enabled)
                     }
