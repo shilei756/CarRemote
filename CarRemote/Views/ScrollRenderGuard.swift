@@ -46,7 +46,7 @@ extension View {
 struct ScrollActivityProbe: UIViewRepresentable {
     @ObservedObject var monitor: ScrollActivityMonitor
 
-    func makeUIView(context: Context) -> UIView {
+    func makeUIView(context: Context) -> ProbeView {
         let v = ProbeView()
         v.isUserInteractionEnabled = false
         v.backgroundColor = .clear
@@ -74,14 +74,15 @@ struct ScrollActivityProbe: UIViewRepresentable {
             guard window != nil, !didAttach else { return }
             // 延迟到下一轮 runloop：此时视图已完整挂进 UIScrollView 层级
             DispatchQueue.main.async { [weak self] in
-                guard let self, var v = self.superview else { return }
-                while let s = v {
-                    if let scroll = s as? UIScrollView {
+                guard let self else { return }
+                var candidate: UIView? = self.superview
+                while let current = candidate {
+                    if let scroll = current as? UIScrollView {
                         self.didAttach = true
                         self.onAttach?(scroll)
                         return
                     }
-                    v = s.superview
+                    candidate = current.superview
                 }
             }
         }

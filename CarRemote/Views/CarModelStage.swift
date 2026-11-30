@@ -355,7 +355,7 @@ struct CarModel3DRepresentable: UIViewRepresentable {
         weak var view: Car3DView?
 
         /// 1.13.1：订阅控车页滚动状态，直接驱动 ARView 暂停/恢复渲染
-        private var scrollCancellable: AnyCancellable?
+        fileprivate var scrollCancellable: AnyCancellable?
         func bindScrollMonitor(_ monitor: ScrollActivityMonitor?, to view: Car3DView) {
             scrollCancellable?.cancel()
             guard let monitor else {
