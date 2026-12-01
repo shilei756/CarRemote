@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 import CarCore
 
 // =============================================================
@@ -18,6 +19,8 @@ struct NearbyCommunicationView: View {
     @State private var gatewayDraft = NearbyCommunicationService.shared.gateway
     @State private var previewFile: DVRFile?
     @State private var showDiagnostics = false
+    @State private var playingItem: IdentifiableURL?
+    @State private var savedItem: IdentifiableURL?
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
@@ -48,6 +51,16 @@ struct NearbyCommunicationView: View {
                 }
             }
             .sheet(isPresented: $showShare) { ShareSheet(items: shareURLs) }
+            .fullScreenCover(item: $playingItem) { item in
+                VideoPlayerView(url: item.url)
+            }
+            .sheet(item: $savedItem) { item in
+                SavedFileSheet(url: item.url) {
+                    shareURLs = [item.url]
+                    savedItem = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showShare = true }
+                }
+            }
             .sheet(item: $previewFile) { f in
                 // 详情默认以半屏弹出，不撑满；可上拉到全屏
                 if #available(iOS 16.0, *) {
@@ -306,28 +319,63 @@ struct NearbyCommunicationView: View {
         NavStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    previewImageView(f)
+                    // 缩略图 + 播放按钮覆盖
+                    ZStack {
+                        previewImageView(f)
+                        if f.isVideo {
+                            Button {
+                                if let u = svc.streamURL(for: f) { playingItem = IdentifiableURL(url: u) }
+                            } label: {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 54))
+                                    .foregroundStyle(Color.white.opacity(0.95))
+                                    .shadow(radius: 8)
+                            }
+                            .accessibilityLabel("播放视频")
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(f.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(WebTheme.txt)
                         Text("\(f.time ?? "") · \(f.size/1024/1024) MB · \(f.type)")
                             .font(.system(size: 12)).foregroundStyle(WebTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        Task {
-                            if let u = await svc.download(f) {
-                                await MainActor.run { previewFile = nil; shareURLs = [u]; showShare = true }
+
+                    // 下载按钮 + 实时进度条
+                    VStack(spacing: 8) {
+                        Button {
+                            Task {
+                                if let u = await svc.download(f) {
+                                    await MainActor.run {
+                                        previewFile = nil
+                                        savedItem = IdentifiableURL(url: u)   // 弹出「已保存」卡片，明确告知位置
+                                    }
+                                }
                             }
+                        } label: {
+                            HStack {
+                                if svc.isDownloading { ProgressView().scaleEffect(0.7).tint(.white) }
+                                Image(systemName: "square.and.arrow.down")
+                                Text(svc.isDownloading
+                                     ? "下载中 \(Int(svc.downloadProgress * 100))%"
+                                     : "下载到「文件」App")
+                            }.font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(svc.isDownloading ? WebTheme.blue.opacity(0.7) : WebTheme.blue)
+                            .foregroundStyle(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }.disabled(svc.isDownloading)
+                        if svc.isDownloading {
+                            ProgressView(value: svc.downloadProgress)
+                                .progressViewStyle(.linear).tint(WebTheme.blue)
+                            Text("已下载 \(Int(svc.downloadProgress * 100))% · 请保持热点连接")
+                                .font(.system(size: 10)).foregroundStyle(WebTheme.muted)
                         }
-                    } label: {
-                        HStack {
-                            if svc.isDownloading { ProgressView().scaleEffect(0.7) }
-                            Image(systemName: "square.and.arrow.down")
-                            Text(svc.isDownloading ? "下载中..." : "下载并导出")
-                        }.font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(WebTheme.blue).foregroundStyle(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }.disabled(svc.isDownloading)
+                        if f.isVideo {
+                            Text("点上方 ▶ 可直接在线播放，不占手机空间；下载后可离线保存并分享")
+                                .font(.system(size: 10)).foregroundStyle(WebTheme.faint)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
                     if selected == .local {
                         Button("从本地移除") {
                             svc.removeLocalFile(f)
@@ -352,6 +400,49 @@ struct NearbyCommunicationView: View {
         await MainActor.run { loading = true }
         let list = await svc.fetchFiles(category: cat)
         await MainActor.run { files = list; loading = false }
+    }
+}
+
+// MARK: - 可识别的 URL 包装（避免不同 SDK 下 URL.Identifiable 差异）
+private struct IdentifiableURL: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+// MARK: - 视频在线播放（AVPlayer，直接播车机视频流，不下载）
+private struct VideoPlayerView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = AVPlayer(url: url)
+        vc.player?.play()
+        vc.allowsPictureInPicturePlayback = true
+        return vc
+    }
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
+}
+
+// MARK: - 下载完成提示（明确告知保存位置）
+private struct SavedFileSheet: View {
+    let url: URL
+    let onShare: () -> Void
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 52)).foregroundStyle(.green)
+            Text("已保存到「文件」App").font(.system(size: 17, weight: .bold))
+            Text("位置：我的 iPhone → CarRemote → DVR\n文件名：\(url.lastPathComponent)")
+                .font(.system(size: 13)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button("分享 / 存储", action: onShare)
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .background(Color.accentColor).foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .padding(24)
     }
 }
 

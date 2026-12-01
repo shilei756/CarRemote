@@ -152,6 +152,9 @@ public final class NearbyCommunicationService: ObservableObject {
 
     @Published public private(set) var isConnecting = false
     @Published public private(set) var isDownloading = false
+    /// 当前下载进度 0~1（流式下载实时回调）
+    @Published public private(set) var downloadProgress: Double = 0
+    @Published public private(set) var downloadFileName: String = ""
     @Published public private(set) var logs: [String] = []
     @Published public private(set) var lastError: String?
 
@@ -225,35 +228,27 @@ public final class NearbyCommunicationService: ObservableObject {
         return comps.url
     }
 
-    /// 探测网关是否可达
+    /// 探测网关是否可达（串行、只探真实网关，不再并发扫端口风暴——否则会压垮车机热点导致掉线）
     @discardableResult
     public func probe() async -> Bool {
         await MainActor.run { self.isConnecting = true; self.lastError = nil }
-        let candidates = Self.buildCandidates(from: gateway)
-        log("本机局域网 IP：\(Self.localIPAddress() ?? "未获取")")
-        log("开始扫描 \(candidates.count) 个候选地址（真实端口 7788 优先）...")
-
         struct Hit { let base: String; let code: Int }
-        let hit: Hit? = await withTaskGroup(of: Hit?.self) { group in
-            for base in candidates {
-                group.addTask {
-                    guard let url = URL(string: base) else { return nil }
-                    var req = URLRequest(url: url)
-                    req.httpMethod = "GET"
-                    req.timeoutInterval = 2
-                    do {
-                        let (_, resp) = try await URLSession.shared.data(for: req)
-                        return Hit(base: base, code: (resp as? HTTPURLResponse)?.statusCode ?? -1)
-                    } catch {
-                        self.logProbeError(base, error)
-                        return nil
-                    }
-                }
+        // 只探 1 个真实网关地址，串行发 1 个请求（智慧云控的做法）
+        let candidates = Self.buildCandidates(from: gateway)
+        log("探测网关：\(candidates.first ?? gateway)（单连接，不扫端口）")
+        var hit: Hit?
+        for base in candidates {
+            guard let url = URL(string: base) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 3
+            do {
+                let (_, resp) = try await URLSession.shared.data(for: req)
+                hit = Hit(base: base, code: (resp as? HTTPURLResponse)?.statusCode ?? -1)
+                break
+            } catch {
+                self.logProbeError(base, error)
             }
-            var first: Hit?
-            for await r in group { if first == nil, let r = r { first = r } }
-            group.cancelAll()
-            return first
         }
 
         if let h = hit {
@@ -271,27 +266,16 @@ public final class NearbyCommunicationService: ObservableObject {
             self.isConnecting = false
             self.lastError = "连不上车机网关。请确认：①手机已连车机 CHANGAN 热点；②系统「设置 → 长安控车 → 本地网络」已开启"
         }
-        log("✗ 所有候选网关均不可达")
+        log("✗ 网关不可达")
         return false
     }
 
+    /// 只返回真实网关地址：默认 192.168.43.1:7788，最多附一个历史可用地址，绝不扫端口
     private static func buildCandidates(from raw: String) -> [String] {
-        var hosts: [String] = []
-        if let h = hostOnly(raw) { hosts.append(h) }
-        for g in commonGateways where !hosts.contains(g) { hosts.append(g) }
         var out: [String] = []
-        for host in hosts {
-            if let cb = cleanBase(raw), let hOnly = hostOnly(raw),
-               cb.hasPrefix("\(hOnly):"), let c = URLComponents(string: "http://\(cb)"), let p = c.port {
-                let s = "http://\(host):\(p)/"
-                if !out.contains(s) { out.append(s) }
-            }
-            let real = "http://\(host):\(Self.dvrPort)/"
+        if let h = hostOnly(raw) {
+            let real = "http://\(h):\(dvrPort)/"
             if !out.contains(real) { out.append(real) }
-            for p in [80, 8080, 8000, 9000, 8081, 5000, 8888, 8088] {
-                let s = "http://\(host):\(p)/"
-                if !out.contains(s) { out.append(s) }
-            }
         }
         return out
     }
@@ -431,43 +415,111 @@ public final class NearbyCommunicationService: ObservableObject {
         return f
     }
 
-    /// 下载单个文件：直接 GET 服务端返回的 filePath 完整 URL
+    /// 视频在线播放地址（不下载，直接交给 AVPlayer 播服务端视频流）
+    public func streamURL(for file: DVRFile) -> URL? {
+        let urlStr = file.path
+        guard !urlStr.isEmpty else { return nil }
+        return urlStr.hasPrefix("http") ? URL(string: urlStr) : URL(string: urlStr, relativeTo: baseURL())?.absoluteURL
+    }
+
+    /// 下载目录：App 文档目录/DVR，可在「文件」App → 我的 iPhone → CarRemote 中看到
+    public static func downloadDirectory() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("DVR", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// 下载单个文件：流式下载 + 实时进度 + 存到「文件」App 可见目录
     public func download(_ file: DVRFile) async -> URL? {
-        await MainActor.run { self.isDownloading = true }
+        await MainActor.run {
+            self.isDownloading = true
+            self.downloadProgress = 0
+            self.downloadFileName = file.name
+        }
         defer { Task { await MainActor.run { self.isDownloading = false } } }
         log("下载 \(file.name) ...")
         let urlStr = file.path
         guard !urlStr.isEmpty,
               let full = urlStr.hasPrefix("http") ? URL(string: urlStr) : URL(string: urlStr, relativeTo: baseURL()) else {
             log("✗ 下载失败 \(file.name)：无有效 filePath")
+            await MainActor.run { self.lastError = "下载失败：无有效文件地址" }
             return nil
         }
         var req = URLRequest(url: full.absoluteURL)
         req.httpMethod = "GET"
-        req.timeoutInterval = 120   // .ts 文件可达 200MB，放宽超时
+        req.timeoutInterval = 300   // .ts 可达 200MB，放宽超时
         req.setValue("TestApp/3.2.0", forHTTPHeaderField: "User-Agent")
+
+        let ext = (file.name as NSString).pathExtension.isEmpty ? (file.isVideo ? "ts" : "jpg") : (file.name as NSString).pathExtension
+        let targetURL = Self.downloadDirectory().appendingPathComponent(file.name.hasSuffix(ext) ? file.name : "\(file.name).\(ext)")
+
+        // 断点续传：已有完整文件则直接返回
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path),
+           let existing = attrs[.size] as? NSNumber, existing.int64Value > 0, file.size > 0,
+           existing.int64Value == file.size {
+            log("✓ 本地已存在完整文件，跳过下载：\(file.name)")
+            await MainActor.run { self.downloadProgress = 1 }
+            self.recordLocal(file, url: targetURL)
+            return targetURL
+        }
+
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-            guard code == 200, !data.isEmpty else {
-                log("✗ 下载失败 \(file.name)：HTTP \(code), \(data.count) B")
+            // iOS 15+ 流式字节下载，实时回调进度，不把 200MB 一次性塞进内存
+            let (bytes, response) = try await URLSession.shared.bytes(from: req)
+            let expected = (response as? HTTPURLResponse)?.expectedContentLength ?? -1
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                log("✗ 下载失败 \(file.name)：HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
                 return nil
             }
-            let ext = (file.name as NSString).pathExtension.isEmpty ? (file.isVideo ? "ts" : "jpg") : (file.name as NSString).pathExtension
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("dvr_\(UUID().uuidString).\(ext)")
-            try data.write(to: url)
-            log("✓ 已下载 \(file.name) (\(data.count/1024) KB)")
-            // 记入本地记录（供「本地」分类展示），避免重复
-            if !localFiles.contains(where: { $0.id == file.id }) {
-                localFiles.insert(file, at: 0)
-                persistLocalFiles()
+            try? FileManager.default.removeItem(at: targetURL)
+            FileManager.default.createFile(atPath: targetURL.path, contents: nil)
+            guard let handle = try? FileHandle(forWritingTo: targetURL) else {
+                log("✗ 下载失败 \(file.name)：无法创建文件")
+                return nil
             }
-            return url
+            defer { try? handle.close() }
+
+            var received: Int64 = 0
+            var lastReport = Date.distantPast
+            var buffer = Data()
+            buffer.reserveCapacity(64 * 1024)
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 64 * 1024 {
+                    try handle.write(contentsOf: buffer)
+                    received += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    let now = Date()
+                    if now.timeIntervalSince(lastReport) > 0.1 {
+                        lastReport = now
+                        let p = expected > 0 ? Double(received) / Double(expected) : 0
+                        await MainActor.run { self.downloadProgress = p }
+                    }
+                }
+            }
+            if !buffer.isEmpty {
+                try handle.write(contentsOf: buffer)
+                received += Int64(buffer.count)
+            }
+            log("✓ 已下载 \(file.name) (\(received/1024/1024) MB) → \(targetURL.path)")
+            await MainActor.run { self.downloadProgress = 1 }
+            self.recordLocal(file, url: targetURL)
+            return targetURL
         } catch {
             let ns = error as NSError
             log("✗ 下载失败 \(file.name) [\(ns.code)/\(ns.domain)] \(ns.localizedDescription)")
+            await MainActor.run { self.lastError = "下载失败：\(ns.localizedDescription)" }
             return nil
+        }
+    }
+
+    private func recordLocal(_ file: DVRFile, url: URL) {
+        var local = file
+        local.path = url.absoluteString   // 让「本地」分类点开能播放/预览本地文件
+        if !localFiles.contains(where: { $0.id == file.id }) {
+            localFiles.insert(local, at: 0)
+            persistLocalFiles()
         }
     }
 
