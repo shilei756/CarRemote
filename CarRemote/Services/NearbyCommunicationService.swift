@@ -35,6 +35,35 @@ import Darwin
 //   3) 下载：  GET filePath（完整 URL）→ 视频 .ts / 照片 .jpg
 // =============================================================
 
+/// 智慧云控风格的记录仪分类
+public enum DVRCategory: String, CaseIterable, Identifiable {
+    case loop      = "循环"       // NOR_ 正常循环录像
+    case emergency = "紧急"       // EVT_ 事件/碰撞录像
+    case adas      = "辅助驾驶"   // LENG_ 长时/辅助驾驶录像
+    case photo     = "图片"       // PHO_ 照片
+    case local     = "本地"       // 已下载到手机的文件
+
+    public var id: String { rawValue }
+    /// 该分类对应的服务端 fileType（本地分类无服务端类型）
+    public var fileType: Int? {
+        switch self {
+        case .loop: return 1
+        case .emergency, .adas: return 2
+        case .photo: return 0
+        case .local: return nil
+        }
+    }
+    public var icon: String {
+        switch self {
+        case .loop: return "arrow.triangle.2.circlepath"
+        case .emergency: return "exclamationmark.triangle.fill"
+        case .adas: return "steeringwheel"
+        case .photo: return "photo.fill"
+        case .local: return "folder.fill"
+        }
+    }
+}
+
 /// 记录仪里的一个媒体文件
 public struct DVRFile: Identifiable, Codable, Equatable {
     public var id: String
@@ -77,15 +106,15 @@ public struct DVRFile: Identifiable, Codable, Equatable {
         type = (ft == 0) ? "照片" : (ft == 2 ? "事件视频" : "视频")
         let sizeStr = pick(["fileSize", "size", "file_size", "length"])
         size = Int64(sizeStr) ?? 0
-        // createTime 毫秒时间戳 → yyyy-MM-dd HH:mm
-        let ms = Int64(pick(["createTime", "create_time", "time"])) ?? 0
-        if ms > 0 {
+        // createTime 毫秒时间戳 → yyyy-MM-dd HH:mm；若已是字符串日期则直接用
+        let timeRaw = pick(["createTime", "create_time", "time"])
+        if let ms = Int64(timeRaw), ms > 0 {
             let d = Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0)
             let fmt = DateFormatter()
             fmt.dateFormat = "yyyy-MM-dd HH:mm"
             time = fmt.string(from: d)
         } else {
-            time = nil
+            time = timeRaw.isEmpty ? nil : timeRaw
         }
     }
 
@@ -98,6 +127,15 @@ public struct DVRFile: Identifiable, Codable, Equatable {
     }
 
     public var isVideo: Bool { fileTypeValue != 0 }
+
+    /// 按文件名前缀归入智慧云控的显示分类
+    public var category: DVRCategory {
+        let u = name.uppercased()
+        if u.hasPrefix("PHO") { return .photo }
+        if u.hasPrefix("EVT") { return .emergency }
+        if u.hasPrefix("LENG") { return .adas }
+        return .loop   // NOR 及未知，默认循环
+    }
 }
 
 /// 近程通信服务（单车单例，全部在主线程回调）
@@ -119,13 +157,34 @@ public final class NearbyCommunicationService: ObservableObject {
 
     private static let gatewayKey = "nearby.dvr.gateway"
     private static let pageSizeKey = "nearby.dvr.pagesize"
+    private static let localFilesKey = "nearby.dvr.localfiles"
     private static let defaultGateway = "192.168.43.1:7788"
     private static let dvrPort = 7788
+
+    /// 已下载到本地的文件（供「本地」分类展示）
+    @Published public private(set) var localFiles: [DVRFile] = []
 
     private init() {
         let saved = UserDefaults.standard.string(forKey: Self.gatewayKey)
         self.gateway = Self.cleanBase(saved) ?? Self.defaultGateway
         self.pageSize = UserDefaults.standard.object(forKey: Self.pageSizeKey) as? Int ?? 10
+        self.localFiles = Self.loadLocalFiles()
+    }
+
+    /// 读取本地已下载记录
+    private static func loadLocalFiles() -> [DVRFile] {
+        guard let data = UserDefaults.standard.data(forKey: localFilesKey),
+              let arr = try? JSONDecoder().decode([DVRFile].self, from: data) else { return [] }
+        return arr
+    }
+    private func persistLocalFiles() {
+        if let data = try? JSONEncoder().encode(localFiles) {
+            UserDefaults.standard.set(data, forKey: Self.localFilesKey)
+        }
+    }
+    public func removeLocalFile(_ file: DVRFile) {
+        localFiles.removeAll { $0.id == file.id }
+        persistLocalFiles()
     }
 
     private static func cleanBase(_ raw: String?) -> String? {
@@ -321,6 +380,21 @@ public final class NearbyCommunicationService: ObservableObject {
         return all
     }
 
+    /// 按智慧云控分类拉取：循环/紧急/辅助驾驶/图片走服务端，本地读已下载记录
+    public func fetchFiles(category: DVRCategory) async -> [DVRFile] {
+        if category == .local { return localFiles }
+        guard let ft = category.fileType else { return [] }
+        let all = await fetchFiles(fileType: ft)
+        // 紧急(EVT)与辅助驾驶(LENG)共用 fileType=2，需按文件名前缀再过滤
+        if category == .emergency {
+            return all.filter { $0.category == .emergency }
+        }
+        if category == .adas {
+            return all.filter { $0.category == .adas }
+        }
+        return all
+    }
+
     /// 解析按日期分组的 data：[{data:"日期", file:[文件...]}] → 扁平文件数组
     private static func parseFileList(_ any: Any?) -> [DVRFile] {
         guard let any else { return [] }
@@ -384,6 +458,11 @@ public final class NearbyCommunicationService: ObservableObject {
                 .appendingPathComponent("dvr_\(UUID().uuidString).\(ext)")
             try data.write(to: url)
             log("✓ 已下载 \(file.name) (\(data.count/1024) KB)")
+            // 记入本地记录（供「本地」分类展示），避免重复
+            if !localFiles.contains(where: { $0.id == file.id }) {
+                localFiles.insert(file, at: 0)
+                persistLocalFiles()
+            }
             return url
         } catch {
             let ns = error as NSError
