@@ -446,10 +446,11 @@ public final class NearbyCommunicationService: ObservableObject {
             await MainActor.run { self.lastError = "下载失败：无有效文件地址" }
             return nil
         }
-        var req = URLRequest(url: full.absoluteURL)
-        req.httpMethod = "GET"
-        req.timeoutInterval = 300   // .ts 可达 200MB，放宽超时
-        req.setValue("TestApp/3.2.0", forHTTPHeaderField: "User-Agent")
+        // bytes(from:) 直接收 URL；用带超时的 session 配置（.ts 可达 200MB）
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 300
+        cfg.timeoutIntervalForResource = 900
+        let session = URLSession(configuration: cfg)
 
         let ext = (file.name as NSString).pathExtension.isEmpty ? (file.isVideo ? "ts" : "jpg") : (file.name as NSString).pathExtension
         let targetURL = Self.downloadDirectory().appendingPathComponent(file.name.hasSuffix(ext) ? file.name : "\(file.name).\(ext)")
@@ -466,7 +467,7 @@ public final class NearbyCommunicationService: ObservableObject {
 
         do {
             // iOS 15+ 流式字节下载，实时回调进度，不把 200MB 一次性塞进内存
-            let (bytes, response) = try await URLSession.shared.bytes(from: req)
+            let (bytes, response) = try await session.bytes(from: full.absoluteURL)
             let expected = (response as? HTTPURLResponse)?.expectedContentLength ?? -1
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 log("✗ 下载失败 \(file.name)：HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
