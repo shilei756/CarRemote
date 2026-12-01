@@ -48,7 +48,16 @@ struct NearbyCommunicationView: View {
                 }
             }
             .sheet(isPresented: $showShare) { ShareSheet(items: shareURLs) }
-            .sheet(item: $previewFile) { f in filePreview(f) }
+            .sheet(item: $previewFile) { f in
+                // 详情默认以半屏弹出，不撑满；可上拉到全屏
+                if #available(iOS 16.0, *) {
+                    filePreview(f)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                } else {
+                    filePreview(f)
+                }
+            }
             .alert("车机网关地址", isPresented: $showGatewayEditor) {
                 TextField("192.168.43.1:7788", text: $gatewayDraft)
                     .autocapitalization(.none).keyboardType(.URL)
@@ -61,30 +70,41 @@ struct NearbyCommunicationView: View {
         }
     }
 
-    // MARK: 分类标签
+    // MARK: 分类标签（一屏 5 个均分 + 透明毛玻璃）
     private var categoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(DVRCategory.allCases) { cat in
-                    Button {
-                        selected = cat
-                        Task { await load(cat) }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: cat.icon).font(.system(size: 13))
-                            Text(cat.rawValue).font(.system(size: 13, weight: .semibold))
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(selected == cat ? WebTheme.blue.opacity(0.9) : WebTheme.card)
-                        .foregroundStyle(selected == cat ? Color.white : WebTheme.muted)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().strokeBorder(
-                            selected == cat ? WebTheme.blue : WebTheme.border, lineWidth: 1))
+        HStack(spacing: 6) {
+            ForEach(DVRCategory.allCases) { cat in
+                Button {
+                    selected = cat
+                    Task { await load(cat) }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: cat.icon)
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(cat.rawValue)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 2).padding(.vertical, 9)
+                    .background {
+                        ZStack {
+                            Capsule().fill(.ultraThinMaterial)
+                            Capsule().fill(selected == cat ? WebTheme.blue.opacity(0.88) : Color.clear)
+                        }
+                    }
+                    .foregroundStyle(selected == cat ? Color.white : WebTheme.txt)
+                    .overlay(
+                        Capsule().strokeBorder(
+                            selected == cat ? WebTheme.blue.opacity(0.9) : WebTheme.border.opacity(0.7),
+                            lineWidth: 1)
+                    )
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(cat.rawValue)
+                .accessibilityAddTraits(selected == cat ? .isSelected : [])
             }
-            .padding(.horizontal, 2)
         }
     }
 
@@ -162,6 +182,7 @@ struct NearbyCommunicationView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(WebTheme.border, lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture { previewFile = f }
+        .accessibilityLabel("\(f.name)，\(f.time ?? "")")
     }
 
     @ViewBuilder
@@ -180,6 +201,28 @@ struct NearbyCommunicationView: View {
         } else {
             ZStack { WebTheme.card2; Image(systemName: f.isVideo ? "video" : "photo") }
                 .foregroundStyle(WebTheme.faint)
+        }
+    }
+
+    // MARK: 详情大图（scaledToFit + 固定上限，绝不撑满）
+    @ViewBuilder
+    private func previewImageView(_ f: DVRFile) -> some View {
+        if let urlStr = f.thumbPath.isEmpty ? (f.isVideo ? nil : f.path) : f.thumbPath,
+           let url = URL(string: urlStr) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let img):
+                    img.resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 260)
+                        .clipped()
+                default:
+                    ZStack { WebTheme.card2; Image(systemName: f.isVideo ? "video" : "photo") }
+                        .foregroundStyle(WebTheme.faint).frame(height: 200)
+                }
+            }
+        } else {
+            ZStack { WebTheme.card2; Image(systemName: f.isVideo ? "video" : "photo") }
+                .foregroundStyle(WebTheme.faint).frame(height: 200)
         }
     }
 
@@ -261,39 +304,40 @@ struct NearbyCommunicationView: View {
     // MARK: 文件预览
     private func filePreview(_ f: DVRFile) -> some View {
         NavStack {
-            VStack(spacing: 16) {
-                thumbView(f).frame(maxWidth: .infinity, minHeight: 220).clipped()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(f.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(WebTheme.txt)
-                    Text("\(f.time ?? "") · \(f.size/1024/1024) MB · \(f.type)")
-                        .font(.system(size: 12)).foregroundStyle(WebTheme.muted)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    Task {
-                        if let u = await svc.download(f) {
-                            await MainActor.run { previewFile = nil; shareURLs = [u]; showShare = true }
+            ScrollView {
+                VStack(spacing: 16) {
+                    previewImageView(f)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(f.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(WebTheme.txt)
+                        Text("\(f.time ?? "") · \(f.size/1024/1024) MB · \(f.type)")
+                            .font(.system(size: 12)).foregroundStyle(WebTheme.muted)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        Task {
+                            if let u = await svc.download(f) {
+                                await MainActor.run { previewFile = nil; shareURLs = [u]; showShare = true }
+                            }
                         }
+                    } label: {
+                        HStack {
+                            if svc.isDownloading { ProgressView().scaleEffect(0.7) }
+                            Image(systemName: "square.and.arrow.down")
+                            Text(svc.isDownloading ? "下载中..." : "下载并导出")
+                        }.font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(WebTheme.blue).foregroundStyle(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }.disabled(svc.isDownloading)
+                    if selected == .local {
+                        Button("从本地移除") {
+                            svc.removeLocalFile(f)
+                            files = svc.localFiles
+                            previewFile = nil
+                        }.font(.system(size: 12)).foregroundStyle(WebTheme.red)
                     }
-                } label: {
-                    HStack {
-                        if svc.isDownloading { ProgressView().scaleEffect(0.7) }
-                        Image(systemName: "square.and.arrow.down")
-                        Text(svc.isDownloading ? "下载中..." : "下载并导出")
-                    }.font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(WebTheme.blue).foregroundStyle(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }.disabled(svc.isDownloading)
-                if selected == .local {
-                    Button("从本地移除") {
-                        svc.removeLocalFile(f)
-                        files = svc.localFiles
-                        previewFile = nil
-                    }.font(.system(size: 12)).foregroundStyle(WebTheme.red)
                 }
-                Spacer()
+                .padding(16)
             }
-            .padding(16)
             .background(WebConsoleBackground().ignoresSafeArea())
             .navigationTitle("文件详情")
             .navigationBarTitleDisplayMode(.inline)
