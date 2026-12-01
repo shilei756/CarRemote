@@ -60,8 +60,8 @@ public struct DVRFile: Identifiable, Codable, Equatable {
         path = pick(["path", "filePath", "file_path", "url", "fileUrl", "uri", "videoUrl", "downloadUrl", "thumbnail"])
         time = pick(["time", "createTime", "create_time", "recordTime", "date", "startTime", "timestamp"], as: "")
         if time?.isEmpty == true { time = nil }
-        let sizeInt = pick(["size", "fileSize", "file_size", "length"]).flatMap({ Int64($0) })
-        size = sizeInt ?? 0
+        let sizeStr = pick(["size", "fileSize", "file_size", "length"])
+        size = Int64(sizeStr) ?? 0
     }
 
     public init(id: String = UUID().uuidString, name: String, size: Int64 = 0,
