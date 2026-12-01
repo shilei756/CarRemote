@@ -410,7 +410,33 @@ private struct IdentifiableURL: Identifiable {
 }
 
 // MARK: - 视频在线播放（AVPlayer，直接播车机视频流，不下载）
-private struct VideoPlayerView: UIViewControllerRepresentable {
+/// 用 SwiftUI 包一层，右上角提供显式「关闭」按钮——
+/// 否则 AVPlayerViewController 直接 fullScreenCover 时系统不会显示 Done，用户退不出去。
+private struct VideoPlayerView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            PlayerViewController(url: url).ignoresSafeArea()
+            Button { dismiss() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.down")
+                    Text("关闭")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .background(Color.black.opacity(0.55))
+                .clipShape(Capsule())
+            }
+            .padding(.trailing, 16)
+            .padding(.top, 16)
+            .accessibilityLabel("关闭视频播放")
+        }
+    }
+}
+
+private struct PlayerViewController: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
@@ -426,6 +452,7 @@ private struct VideoPlayerView: UIViewControllerRepresentable {
 private struct SavedFileSheet: View {
     let url: URL
     let onShare: () -> Void
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill")
@@ -439,6 +466,11 @@ private struct SavedFileSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
                     .background(Color.accentColor).foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                Button("完成") { dismiss() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .background(Color.secondary.opacity(0.15)).foregroundStyle(.primary)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
