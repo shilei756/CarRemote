@@ -92,7 +92,7 @@ struct NearbyCommunicationView: View {
             Text(svc.gateway)
                 .font(.system(size: 13).monospaced())
                 .foregroundStyle(WebTheme.muted)
-            Text("默认 192.168.1.1。若你的车机热点网关不同，点「修改」改成实际地址（可在手机 WiFi 详情里看「路由器/IP 地址」）。")
+            Text("实测为 192.168.43.1:7788（端口 7788 已内置，一般无需修改）。若你的车机热点网关不同，点「修改」改成实际地址。")
                 .font(.system(size: 11))
                 .foregroundStyle(WebTheme.muted)
         }
@@ -101,7 +101,7 @@ struct NearbyCommunicationView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(WebTheme.border, lineWidth: 1))
         .alert("车机网关地址", isPresented: $showGatewayEditor) {
-            TextField("http://192.168.1.1", text: $gatewayDraft)
+            TextField("192.168.43.1:7788", text: $gatewayDraft)
                 .autocapitalization(.none)
                 .keyboardType(.URL)
             Button("取消", role: .cancel) { }
