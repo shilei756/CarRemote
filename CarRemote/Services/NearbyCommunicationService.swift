@@ -422,6 +422,30 @@ public final class NearbyCommunicationService: ObservableObject {
         return urlStr.hasPrefix("http") ? URL(string: urlStr) : URL(string: urlStr, relativeTo: baseURL())?.absoluteURL
     }
 
+    /// 为裸 .ts 生成 HLS 播放列表：iOS 的 AVPlayer 不直接支持裸 MPEG-TS（黑屏），
+    /// 但支持 HLS。用本地 m3u8 指向车机 TS 地址，走 HLS 解码即可在线播放，不用等下载。
+    public func hlsPlaylistURL(for file: DVRFile) -> URL? {
+        guard file.isVideo, let stream = streamURL(for: file) else { return nil }
+        let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-TARGETDURATION:60
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXTINF:60.0,
+        \(stream.absoluteString)
+        #EXT-X-ENDLIST
+        """
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dvr_play_\(UUID().uuidString).m3u8")
+        do {
+            try playlist.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            log("✗ 生成播放列表失败: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// 下载目录：App 文档目录/DVR，可在「文件」App → 我的 iPhone → CarRemote 中看到
     public static func downloadDirectory() -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

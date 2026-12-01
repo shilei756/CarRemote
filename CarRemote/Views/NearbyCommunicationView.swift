@@ -324,7 +324,7 @@ struct NearbyCommunicationView: View {
                         previewImageView(f)
                         if f.isVideo {
                             Button {
-                                if let u = svc.streamURL(for: f) { playingItem = IdentifiableURL(url: u) }
+                                if let u = svc.hlsPlaylistURL(for: f) { playingItem = IdentifiableURL(url: u) }
                             } label: {
                                 Image(systemName: "play.circle.fill")
                                     .font(.system(size: 54))
