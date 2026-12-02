@@ -51,6 +51,89 @@ public struct ACQRStatus: Sendable {
 /// 3. open.car-control/{cmd} 下发指令
 public enum ACService {
 
+    // MARK: - 静默授权（免扫码 · 免网站 · 与岁岁长安 v5.17 同款开放平台通道）
+    // 原理：开放平台凭证内置在 App（无需自建服务器）。用已登录的 inCall token
+    // 调 qrcode/authorize 静默授权二维码（跳过真人扫码），再用授权码换 open_token。
+    // 实测 2026-12-03 qrcode/generate 仍返回 200 + qrcode_id，链路可用。
+
+    /// 开放平台凭证（内置，与岁岁长安硬编码一致）
+    private static let openClientID = "b235afd313004785bfde580c188c47bb"
+    private static let openSecret = "YjIzNWFmZDMxMzAwNDc4NQ=="
+    /// 生成授权二维码的固定参数（含签名，服务端不校验时间戳新鲜度，实测长期有效）
+    private static let openGen = "client_id=b235afd313004785bfde580c188c47bb&device_id=fqvXergO18PeSQ58&nonce=WYYL&size=L&state=OPPOWATCH&timestamp=1794441399&appCode=usercenter&sign=94856A74F928873E702BB125E10B799DD0C5705AE74A45928340538C853E301A"
+
+    /// 静默授权拿开放平台 access_token（不需要扫码、不需要自建网站）。
+    /// 链路：inCall token → qrcode/generate → qrcode/authorize（静默）→ oauth/token 换 open_token。
+    /// - Returns: open access_token（同时把轮换出的 refresh_token 落盘）
+    public static func silentOpenToken(credentials: Credentials) async throws -> String {
+        // 1. 登录态 inCall access_token（用于静默授权二维码）
+        let (authorizeToken, updated) = try await AuthService.validAccessToken(for: credentials)
+        SharedStore.saveCredentials(updated)
+
+        // 2. 生成授权二维码，从响应头拿 qrcode_id（body 是二维码 PNG，我们只要 header）
+        let qrURL = URL(string: "https://open.iov.changan.com.cn/oauth/api/qrcode/generate")!
+        var qrReq = URLRequest(url: qrURL)
+        qrReq.httpMethod = "POST"
+        qrReq.timeoutInterval = 25
+        qrReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        qrReq.setValue("Dart/3.6 (dart:io)", forHTTPHeaderField: "User-Agent")
+        qrReq.httpBody = openGen.data(using: String.Encoding.utf8)
+        let (_, qrResp) = try await URLSession.shared.data(for: qrReq)
+        let qrcodeId = (qrResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "qrcode_id") ?? ""
+        guard !qrcodeId.isEmpty else {
+            throw APIError.server("授权二维码生成失败")
+        }
+
+        // 3. 用登录 token 静默授权二维码（等价于真人扫码确认），拿授权码 code
+        let authBody = APIClient.formData([
+            ("token", authorizeToken),
+            ("qrcodeId", qrcodeId)
+        ])
+        let authObject = try await APIClient.request(
+            URL(string: "https://incallapi.changan.com.cn/oauth/api/qrcode/authorize")!,
+            method: "POST",
+            headers: [
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "Dart/3.6 (dart:io)"
+            ],
+            body: authBody.data(using: String.Encoding.utf8)
+        )
+        guard let authDict = authObject as? [String: Any], authDict.int("code") == 0,
+              let code = authDict.string("data"), !code.isEmpty else {
+            let msg = (authObject as? [String: Any])?.string("msg") ?? "静默授权失败"
+            throw APIError.server(msg)
+        }
+
+        // 4. 授权码换 open_token
+        let tokenBody = APIClient.formData([
+            ("redict_uri", ""),
+            ("code", code),
+            ("grant_type", "authorization_code"),
+            ("client_secret", openSecret),
+            ("client_id", openClientID)
+        ])
+        let tokenObject = try await APIClient.request(
+            URL(string: "https://open.iov.changan.com.cn/oauth/token")!,
+            method: "POST",
+            headers: ["Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Dart/3.6 (dart:io)"],
+            body: tokenBody.data(using: String.Encoding.utf8)
+        )
+        guard let tokenDict = tokenObject as? [String: Any],
+              let accessToken = tokenDict.string("access_token"), !accessToken.isEmpty else {
+            let msg = (tokenObject as? [String: Any])?.string("error_description")
+                ?? (tokenObject as? [String: Any])?.string("error") ?? "开放平台授权失败"
+            throw APIError.server(msg)
+        }
+        // 落盘 refresh_token 供下次直接刷新（免重复授权）
+        if let rt = tokenDict.string("refresh_token"), !rt.isEmpty {
+            SharedStore.saveACOpenRefreshToken(rt)
+        }
+        if let expireIn = tokenDict.int("refresh_token_expire_in") {
+            SharedStore.saveACActivationExpire(Date().addingTimeInterval(TimeInterval(expireIn)))
+        }
+        return accessToken
+    }
+
     // MARK: - 通道判定（CAKOCHE 恒走新版，正式版沿用用户设置）
 
     /// 空调指令是否走「新版空调通道」（网页版 newAC / 长安开放平台）。
@@ -342,6 +425,16 @@ public enum ACService {
         //    （oauth 刷新逻辑已抽为静态方法 renewOpenToken，见上方「到期自动续期」区）
 
         var tokenCandidates: [(label: String, token: String)] = []
+
+        // S. 静默授权（★ 免扫码 · 免网站）：用登录 token 静默授权二维码换 open_token。
+        //    这是岁岁长安「无服务器也能开空调」的核心，优先于一切网站/本地候选。
+        do {
+            let silent = try await silentOpenToken(credentials: credentials)
+            tokenCandidates.append(("silent", silent))
+            diag += "S.silent.ok; "
+        } catch {
+            diag += "S.silent.err=\(error.localizedDescription); "
+        }
 
         // A0. 本地最新轮换 token（自己上次刷新存下的，最新鲜、优先）
         if let localRT = SharedStore.loadACOpenRefreshToken() {
