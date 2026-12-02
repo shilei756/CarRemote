@@ -683,18 +683,6 @@ struct DashboardView: View {
                     .foregroundStyle(WebTheme.txt)
                 Spacer(minLength: 8)
                 if settings.showACModeOnHome {
-                    if viewModel.acMode == .new {
-                        // 开通剩余日期（已开通才显示），位于「空调」左侧
-                        if let days = viewModel.acRemainingDays {
-                            Text("剩余 \(days) 天")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(days <= 1 ? WebTheme.red : WebTheme.green)
-                        } else {
-                            Text("需开通")
-                                .font(.system(size: 9))
-                                .foregroundStyle(WebTheme.amber)
-                        }
-                    }
                     Text("空调")
                         .font(.system(size: 10))
                         .foregroundStyle(WebTheme.faint)

@@ -553,25 +553,21 @@ struct SettingsView: View {
                 Text("新版走长安开放平台（开/关空调支持指定温度，与 App 内弹窗一致）；官方版为直连链路，按车机当前设定执行。")
             }
             Section {
-                HStack {
-                    Text("新版授权剩余")
-                    Spacer()
-                    if let days = acRemainingDays {
-                        Text("\(days) 天")
-                            .foregroundStyle(days <= 3 ? WebTheme.red : WebTheme.green)
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(WebTheme.green)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("静默授权已启用")
                             .font(.system(size: 15, weight: .semibold))
-                    } else {
-                        Text("查询中…").foregroundStyle(.secondary)
+                        Text("无需扫码或续期，直接使用即可")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
                     }
+                    Spacer()
                 }
-                Button {
-                    showACQR = true
-                } label: {
-                    Label("扫码开通 / 续期新版空调", systemImage: "qrcode")
-                        .foregroundStyle(WebTheme.blue)
-                }
+                .padding(.vertical, 2)
             } footer: {
-                Text("用长安汽车 App 扫码授权开放平台后即可使用新版空调控制，授权到期前可再次扫码续期。")
+                Text("新版空调走长安开放平台静默授权，App 自动完成，无需扫码开通，也不会到期。")
             }
         }
         .hideScrollBackground()
