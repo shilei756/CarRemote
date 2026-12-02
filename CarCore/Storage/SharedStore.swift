@@ -797,6 +797,24 @@ public enum SharedStore {
         static let vehicleAlertReasons = "carremote.vehicleAlertReasons"
         /// 1.10.0 小组件防误触开关（独立轻量键，供小组件在免签环境也能读到）
         static let widgetGuard = "carremote.widgetGuardEnabled"
+        /// 激活码门禁：已激活绑定的手机号（空表示未激活）
+        static let activatedPhone = "carremote.activatedPhone"
+    }
+
+    // MARK: - 激活码门禁（一次作废 + 绑定手机号，状态存本地）
+    /// 已激活绑定的手机号；nil = 未激活，需先输激活码
+    public static func loadActivatedPhone() -> String? {
+        let v = UserDefaults.standard.string(forKey: Key.activatedPhone) ?? ""
+        return v.isEmpty ? nil : v
+    }
+
+    public static func saveActivatedPhone(_ phone: String?) {
+        let v = phone ?? ""
+        if v.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Key.activatedPhone)
+        } else {
+            UserDefaults.standard.set(v, forKey: Key.activatedPhone)
+        }
     }
 
     /// 1.11.1：正式版车型自动识别开关（车架号 seriesCode 自动切车模）。

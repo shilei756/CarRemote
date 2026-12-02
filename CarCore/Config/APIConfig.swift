@@ -46,6 +46,12 @@ public enum APIConfig {
     /// 车联网 API 基础地址
     public static let iovBaseURL = "https://m.iov.changan.com.cn/app2/api"
 
+    // MARK: - 激活码服务（Cloudflare Worker）
+
+    /// 激活码核验后端：一次作废 + 绑定手机号。
+    /// 国内访问不稳时可改绑自定义域名，只需替换这里。
+    public static let activationBaseURL = "https://carremote-activate.2317665079.workers.dev"
+
     // MARK: - 共享容器（与描述文件 Entitlements 对应）
 
     /// App Group：App 与小组件共享数据

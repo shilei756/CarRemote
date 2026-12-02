@@ -1,73 +1,43 @@
 import SwiftUI
 import CarCore
 
-/// 登录 / 注册视图模型
+/// 登录视图模型：短信验证码登录，直连长安官方服务器（不经自建网站）。
 @MainActor
 final class LoginViewModel: ObservableObject {
 
-    enum Mode: String, CaseIterable {
-        case password = "控车码登录"
-        case sms = "短信注册"
-    }
-
-    @Published var mode: Mode = .password
     @Published var phone = ""
-    @Published var pin = ""
     @Published var smsCode = ""
     @Published var isSubmitting = false
+    @Published var isSending = false
     @Published var errorMessage: String?
     @Published var infoMessage: String?
     @Published var cooldown = 0
 
     private var cooldownTask: Task<Void, Never>?
 
+    /// 激活时绑定的手机号：预填且锁定，确保登录账号与激活账号一致
+    var lockedPhone: String { SharedStore.loadActivatedPhone() ?? "" }
+
     var canSubmit: Bool {
-        if isSubmitting { return false }
-        guard phone.count == 11 else { return false }
-        switch mode {
-        case .password: return !pin.isEmpty
-        case .sms: return !pin.isEmpty && !smsCode.isEmpty
-        }
+        !isSubmitting && phone.count == 11 && !smsCode.isEmpty
     }
 
-    // MARK: - 控车码登录
-
-    func login(appState: AppState) {
-        guard canSubmit else { return }
-        isSubmitting = true
-        errorMessage = nil
-        infoMessage = nil
-        Task {
-            defer { isSubmitting = false }
-            do {
-                // 白名单/封禁预检（与网页版一致）
-                let check = try await AuthService.checkPhone(phone)
-                if check.blocked {
-                    errorMessage = check.message ?? "该手机号已被限制使用"
-                    return
-                }
-                if check.unauthorized {
-                    errorMessage = check.message ?? "该手机号未授权，请联系站长开通"
-                    return
-                }
-                let credentials = try await AuthService.login(phone: phone, pin: pin)
-                appState.loginCompleted(credentials)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
+    init() {
+        phone = lockedPhone
     }
 
-    // MARK: - 短信注册
+    // MARK: - 发送验证码（直连长安）
 
     func sendCode() {
-        guard phone.count == 11, cooldown == 0 else { return }
+        guard phone.count == 11, cooldown == 0, !isSending else { return }
         errorMessage = nil
         infoMessage = nil
+        isSending = true
         Task {
+            defer { isSending = false }
             do {
-                try await AuthService.sendSMSCode(phone)
-                infoMessage = "验证码已发送"
+                try await ChanganAuthService.sendCode(phone: phone)
+                infoMessage = "验证码已发送，请查收短信"
                 startCooldown()
             } catch {
                 errorMessage = error.localizedDescription
@@ -75,26 +45,26 @@ final class LoginViewModel: ObservableObject {
         }
     }
 
-    func register(appState: AppState) {
+    // MARK: - 验证码登录（直连长安）
+
+    func login(appState: AppState) {
         guard canSubmit else { return }
+        // 双重校验：登录手机号必须与激活绑定手机号一致
+        guard phone == lockedPhone else {
+            errorMessage = "请使用激活时绑定的手机号登录"
+            return
+        }
         isSubmitting = true
         errorMessage = nil
         infoMessage = nil
         Task {
             defer { isSubmitting = false }
             do {
-                let credentials = try await AuthService.register(phone: phone, code: smsCode, pin: pin)
+                let credentials = try await ChanganAuthService.login(phone: phone, code: smsCode)
                 appState.loginCompleted(credentials)
             } catch {
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    func submit(appState: AppState) {
-        switch mode {
-        case .password: login(appState: appState)
-        case .sms: register(appState: appState)
         }
     }
 
