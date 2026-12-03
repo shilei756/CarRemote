@@ -32,14 +32,31 @@ public enum CarIntentRunner {
             return Outcome(ok: false, speech: "请先在 App 内登录（手机号 + 控车码）")
         }
         do {
-            // 空调与 App 内保持一致：新版模式走开放平台链路。
-            // 1.2.4：判定收敛到 ACService.useNewChannel()，正式版仍按用户设置的 acMode。
+            // 空调：优先走官方原生通道（支持温度+风量），失败回退开放平台静默授权。
             let isAC = (command == .openAir || command == .closeAir)
             let result: CommandResult
-            if isAC, ACService.useNewChannel() {
-                result = try await ACService.executeOfficial(command: command,
-                                                            credentials: credentials,
-                                                            temperature: temperature)
+            if isAC {
+                if NativeControlService.isAvailable(credentials: credentials) {
+                    do {
+                        if command == .openAir {
+                            result = try await NativeControlService.openAir(
+                                credentials: credentials,
+                                params: .init(temperature: temperature,
+                                              windLevel: SharedStore.loadACLastWind())
+                            )
+                        } else {
+                            result = try await NativeControlService.closeAir(credentials: credentials)
+                        }
+                    } catch {
+                        result = try await ACService.executeOfficial(command: command,
+                                                                    credentials: credentials,
+                                                                    temperature: temperature)
+                    }
+                } else {
+                    result = try await ACService.executeOfficial(command: command,
+                                                                credentials: credentials,
+                                                                temperature: temperature)
+                }
             } else {
                 result = try await CarService.execute(command: command, credentials: credentials)
             }

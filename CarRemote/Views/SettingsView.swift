@@ -20,6 +20,9 @@ struct SettingsView: View {
     // 新版空调：剩余天数
     @State private var acRemainingDays: Int?
     @State private var showACQR = false
+    /// 控车码草稿（原生控车通道 RSA 加密用）
+    @State private var pinDraft: String = ""
+    @State private var pinSavedTip = false
     // 车辆异常提醒：通知权限被拒时给一次明确提示
     @State private var alertPermissionDenied = false
 
@@ -74,6 +77,7 @@ struct SettingsView: View {
                     await appState.refreshAdminRole()
                 }
                 await loadACRemaining()
+                pinDraft = appState.credentials?.pin ?? ""
             }
             // 车况自动识别车型后刷新本地设置副本的选中态
             .onReceive(NotificationCenter.default.publisher(for: SharedStore.didAutoModelStyle)) { _ in
@@ -550,7 +554,34 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.inline)
             } footer: {
-                Text("新版走长安开放平台（开/关空调支持指定温度，与 App 内弹窗一致）；官方版为直连链路，按车机当前设定执行。")
+                Text("开空调默认优先走官方原生通道（支持温度 18~32℃ 与风量 1~5 档，直连长安、不依赖网站），失败时自动回退静默授权通道。")
+            }
+            Section {
+                SecureField("6 位控车码", text: $pinDraft)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                HStack(spacing: 12) {
+                    Button {
+                        savePin()
+                    } label: {
+                        Text("保存控车码")
+                            .font(.system(size: 13, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(WebTheme.blue)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+                if pinSavedTip {
+                    Text("已保存，开空调时以此控车码加密下发")
+                        .font(.system(size: 10))
+                        .foregroundStyle(WebTheme.green)
+                }
+            } header: {
+                Text("控车码（原生通道必需）")
+            } footer: {
+                Text("即登录时使用的 6 位控车码。开空调的温度与风量功能依赖它做 RSA 加密授权，留空则回退到仅支持开关的静默授权通道。")
             }
             Section {
                 HStack(spacing: 10) {
@@ -584,6 +615,21 @@ struct SettingsView: View {
     private func loadACRemaining() async {
         guard let credentials = appState.credentials else { return }
         acRemainingDays = await ACService.activationRemainingDays(credentials: credentials)
+    }
+
+    /// 保存控车码到登录凭证（原生控车通道 RSA 加密用）
+    private func savePin() {
+        let trimmed = pinDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count == 6, trimmed.allSatisfy({ $0.isNumber }) else {
+            pinSavedTip = false
+            return
+        }
+        guard var credentials = appState.credentials else { return }
+        credentials.pin = trimmed
+        SharedStore.saveCredentials(credentials)
+        appState.credentials = credentials
+        pinDraft = trimmed
+        withAnimation { pinSavedTip = true }
     }
 
     // MARK: - 服务器地址子页（仅站主）

@@ -25,6 +25,8 @@ final class DashboardViewModel: ObservableObject {
     @Published var showACTempModal = false
     /// 防误触确认待执行的开空调目标温度（调温弹窗确认后仍需二次确认时携带）
     @Published var pendingTemp: Int?
+    /// 防误触确认待执行的开空调目标风量（1~5 档）
+    @Published var pendingWind: Int?
 
     // 更多功能面板
     @Published var showHistoryActions = false
@@ -53,7 +55,8 @@ final class DashboardViewModel: ObservableObject {
     /// 1.10.0：取消闭锁方式选择层——「闭锁」直接下发普通锁车，
     ///「一键闭锁」作为快捷栏独立按钮直接下发组合指令（LockDoor → 4.5s → CloseWindow）。
     func execute(_ command: CarCommand) {
-        if command == .openAir, acMode == .new {
+        // 开空调始终弹调温窗（原生通道支持温度+风量；留空则由车机决定）
+        if command == .openAir {
             showACTempModal = true
             return
         }
@@ -68,13 +71,16 @@ final class DashboardViewModel: ObservableObject {
         guard let command = pendingConfirm else { return }
         pendingConfirm = nil
         let temp = pendingTemp
+        let wind = pendingWind
         pendingTemp = nil
-        run(command, temperature: temp)
+        pendingWind = nil
+        run(command, temperature: temp, windLevel: wind)
     }
 
     func cancelPending() {
         pendingConfirm = nil
         pendingTemp = nil
+        pendingWind = nil
     }
 
     /// 调温弹窗默认温度（网页版优先级）：上次使用 > 车机当前设定 > 24
@@ -86,53 +92,84 @@ final class DashboardViewModel: ObservableObject {
         return 24
     }
 
-    /// 调温弹窗「开启空调」：记住温度 →（开了防误触则先确认）→ 随指令下发
-    func confirmACTemp(_ temp: Int) {
+    /// 调温弹窗「开启空调」：记住温度/风量 →（开了防误触则先确认）→ 随指令下发
+    func confirmACTemp(_ temp: Int, wind: Int? = nil) {
         SharedStore.saveACLastTemp(temp)
+        if let wind { SharedStore.saveACLastWind(wind) }
         if settings.needsConfirm(command: .openAir) {
             pendingConfirm = .openAir
             pendingTemp = temp
+            pendingWind = wind
             return
         }
-        run(.openAir, temperature: temp)
+        run(.openAir, temperature: temp, windLevel: wind)
     }
 
-    private func run(_ command: CarCommand, temperature: Int? = nil) {
+    private func run(_ command: CarCommand, temperature: Int? = nil, windLevel: Int? = nil) {
         guard let appState, let credentials = appState.credentials else { return }
         executingCommand = command
         Task {
             defer { executingCommand = nil }
             do {
                 let result: CommandResult
-                if (command == .openAir || command == .closeAir), acMode == .new {
-                    // 空调新版链路（网页版 newAC：开放平台，需已扫码开通）
-                    result = try await ACService.executeOfficial(command: command, credentials: credentials, temperature: temperature)
+                if command == .openAir || command == .closeAir {
+                    // 空调：优先走官方 App 原生通道（支持温度+风量，直连不依赖网站），
+                    // 有控车码即可用；失败自动回退到开放平台静默授权通道。
+                    result = try await runAirConditioning(
+                        command: command, credentials: credentials,
+                        temperature: temperature, windLevel: windLevel
+                    )
                 } else {
-                    // 其余指令与空调官方版（网页版 performAction：直连长安链路）
+                    // 其余指令：直连长安链路
                     result = try await CarService.execute(command: command, credentials: credentials)
                 }
-                toast = toastText(command: command, result: result, temperature: temperature)
+                toast = toastText(command: command, result: result, temperature: temperature, windLevel: windLevel)
                 WidgetCenter.shared.reloadAllTimelines()
                 if result.ok {
                     await appState.refreshStatus()
                 }
             } catch {
-                var message = error.localizedDescription
-                if (command == .openAir || command == .closeAir), acMode == .new,
-                   message.contains("开通") || message.contains("凭证") {
-                    message += "，点击「更多功能 → 空调开通」扫码授权"
-                }
-                toast = "❌ \(command.displayName)失败：\(message)"
+                toast = "❌ \(command.displayName)失败：\(error.localizedDescription)"
             }
         }
     }
 
-    private func toastText(command: CarCommand, result: CommandResult, temperature: Int? = nil) -> String {
+    /// 空调双通道：原生通道（温度+风量）优先，失败回退开放平台静默授权。
+    private func runAirConditioning(
+        command: CarCommand, credentials: Credentials,
+        temperature: Int?, windLevel: Int?
+    ) async throws -> CommandResult {
+        if NativeControlService.isAvailable(credentials: credentials) {
+            do {
+                if command == .openAir {
+                    return try await NativeControlService.openAir(
+                        credentials: credentials,
+                        params: .init(temperature: temperature, windLevel: windLevel)
+                    )
+                } else {
+                    return try await NativeControlService.closeAir(credentials: credentials)
+                }
+            } catch {
+                // 原生通道失败 → 继续回退
+            }
+        }
+        // 回退：开放平台静默授权通道（仅开关，可能带温度）
+        if command == .openAir {
+            return try await ACService.executeOfficial(command: command, credentials: credentials, temperature: temperature)
+        } else {
+            return try await ACService.executeOfficial(command: command, credentials: credentials)
+        }
+    }
+
+    private func toastText(command: CarCommand, result: CommandResult, temperature: Int? = nil, windLevel: Int? = nil) -> String {
         if result.ok {
-            // 一键闭锁是两条指令的组合，直接展示合并后的执行结果
             if command == .oneKeyLock { return "✅ \(result.message)" }
-            if command == .openAir, let temperature {
-                return "✅ 开空调指令已发送（目标 \(temperature)°C）"
+            if command == .openAir {
+                var detail: [String] = []
+                if let temperature { detail.append("\(temperature)°C") }
+                if let windLevel { detail.append("\(windLevel) 档风") }
+                let suffix = detail.isEmpty ? "" : "（\(detail.joined(separator: " · "))）"
+                return "✅ 开空调指令已发送\(suffix)"
             }
             return "✅ \(command.displayName)指令已发送"
         }

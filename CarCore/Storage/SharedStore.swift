@@ -789,6 +789,7 @@ public enum SharedStore {
         static let acActivationExpire = "carremote.acActivationExpire"
         static let acOpenRefreshToken = "carremote.acOpenRefreshToken"
         static let acLastTemp = "carremote.acLastTemp"
+        static let acLastWind = "carremote.acLastWind"
         static let serverBaseURL = "carremote.serverBaseURL"
         static let mythTheme = "carremote.mythTheme"
         static let customCarName = "carremote.customCarName"
@@ -1125,6 +1126,25 @@ public enum SharedStore {
                 d.set(temp, forKey: Key.acLastTemp)
             } else {
                 d.removeObject(forKey: Key.acLastTemp)
+            }
+        }
+    }
+
+    /// 上次开空调选择的风量（1~5 档），官方 App 原生通道用。
+    public static func loadACLastWind() -> Int? {
+        for d in allDefaults {
+            let w = d.integer(forKey: Key.acLastWind)
+            if (1...5).contains(w) { return w }
+        }
+        return nil
+    }
+
+    public static func saveACLastWind(_ wind: Int?) {
+        for d in allDefaults {
+            if let wind, (1...5).contains(wind) {
+                d.set(wind, forKey: Key.acLastWind)
+            } else {
+                d.removeObject(forKey: Key.acLastWind)
             }
         }
     }
