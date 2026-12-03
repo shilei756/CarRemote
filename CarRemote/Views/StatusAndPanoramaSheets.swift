@@ -341,12 +341,17 @@ struct VehicleStatusPage: View {
     }
 
     private static func acSetText(_ dict: [String: Any]) -> String {
-        // 1.15.0 修正：真正的「设定温度」是顶层 airConditioningSetTemperature
-        //（与首屏「空调 X°C」一致）。air.temperature 是「出风温度」，不是设定值，
-        // 之前优先读它导致车况页显示 26°C 而首屏显示 18°C 的矛盾。
-        var v = val(dict, ["airConditioningSetTemperature", "acTemp", "setTemperature"])
-        if v == nil { v = nestedVal(dict, "air", ["setTemperature"]) }
-        guard let v else { return "--" }
+        // 1.15.1 修正：以用户自己网站（真车实测可用）为准——优先读 air.temperature，
+        // 缺失/异常再退回顶层 airConditioningSetTemperature。
+        // 网站原文：var at = (d.air && d.air.temperature 有效) ? parseFloat(d.air.temperature)
+        //           : parseFloat(d.airConditioningSetTemperature);
+        //           var hasCarTemp = !isNaN(at) && at >= 10 && at <= 40;
+        var v = nestedVal(dict, "air", ["temperature"])
+        if v == nil || !(10...40).contains(v!) {
+            v = val(dict, ["airConditioningSetTemperature", "acTemp", "setTemperature"])
+        }
+        if v == nil || !(10...40).contains(v!) { v = nestedVal(dict, "air", ["setTemperature"]) }
+        guard let v, (10...40).contains(v) else { return "--" }
         return String(format: "%.0f ℃", v)
     }
 

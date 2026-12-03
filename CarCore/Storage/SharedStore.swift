@@ -790,6 +790,8 @@ public enum SharedStore {
         static let acOpenRefreshToken = "carremote.acOpenRefreshToken"
         static let acLastTemp = "carremote.acLastTemp"
         static let acLastWind = "carremote.acLastWind"
+        static let cachedCarId = "carremote.cachedCarId"
+        static let cachedCarIdPhone = "carremote.cachedCarIdPhone"
         static let serverBaseURL = "carremote.serverBaseURL"
         static let mythTheme = "carremote.mythTheme"
         static let customCarName = "carremote.customCarName"
@@ -1145,6 +1147,29 @@ public enum SharedStore {
                 d.set(wind, forKey: Key.acLastWind)
             } else {
                 d.removeObject(forKey: Key.acLastWind)
+            }
+        }
+    }
+
+    /// 缓存车辆 ID（1.15.1 加速：控车时优先用缓存 carId，省去每次拉车辆列表）。
+    /// 与手机号绑定，换账号时不复用，避免串号。
+    public static func loadCachedCarId(for phone: String) -> String? {
+        for d in allDefaults {
+            guard let s = d.string(forKey: Key.cachedCarId), !s.isEmpty else { continue }
+            let bound = d.string(forKey: Key.cachedCarIdPhone) ?? ""
+            if bound.isEmpty || bound == phone { return s }
+        }
+        return nil
+    }
+
+    public static func saveCachedCarId(_ carId: String?, phone: String) {
+        for d in allDefaults {
+            if let carId, !carId.isEmpty {
+                d.set(carId, forKey: Key.cachedCarId)
+                d.set(phone, forKey: Key.cachedCarIdPhone)
+            } else {
+                d.removeObject(forKey: Key.cachedCarId)
+                d.removeObject(forKey: Key.cachedCarIdPhone)
             }
         }
     }

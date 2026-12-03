@@ -67,33 +67,43 @@ public enum NativeControlService {
         let (token, updated) = try await AuthService.validAccessToken(for: credentials)
         SharedStore.saveCredentials(updated)
 
-        // 2. carId（列表第一个）
-        let cars = try await CarService.fetchCars(accessToken: token)
-        guard let car = cars.first else {
-            throw ControlError.server("未获取到车辆信息")
+        // 2. carId（1.15.1 加速：优先用缓存，省一次网络往返；
+        //    缓存失效时再拉车辆列表并回写缓存）
+        let carId: String
+        if let cached = SharedStore.loadCachedCarId(for: credentials.phone), !cached.isEmpty {
+            carId = cached
+        } else {
+            let cars = try await CarService.fetchCars(accessToken: token)
+            guard let car = cars.first else {
+                throw ControlError.server("未获取到车辆信息")
+            }
+            carId = car.carId
+            SharedStore.saveCachedCarId(carId, phone: credentials.phone)
         }
-        let carId = car.carId
 
-        // 3. pinVerifyCode（一次性，每次重新取）
+        // 3+4. pinVerifyCode 与 RSA 公钥互不依赖，并行请求省一次往返（1.15.1 加速）
         guard let vcURL = URL(string: APIConfig.iovBaseURL + "/control/createPinVerifyCode") else {
             throw ControlError.invalidURL
         }
-        let vcObject = try await APIClient.postForm(
-            vcURL,
-            params: [("token", token), ("carId", carId)],
-            headers: APIClient.changanHeaders
-        )
-        guard let vcDict = vcObject as? [String: Any],
-              let pinVerifyCode = vcDict.string("data"), !pinVerifyCode.isEmpty else {
-            throw ControlError.server("PIN 校验初始化失败")
-        }
-
-        // 4. RSA 公钥 + 本地加密 PIN
         guard var keyComponents = URLComponents(string: APIConfig.iovBaseURL + "/security/key") else {
             throw ControlError.invalidURL
         }
         keyComponents.queryItems = [URLQueryItem(name: "token", value: token)]
-        let keyObject = try await APIClient.getJSON(keyComponents.url!, headers: APIClient.changanHeaders)
+
+        async let vcTask = APIClient.postForm(
+            vcURL,
+            params: [("token", token), ("carId", carId)],
+            headers: APIClient.changanHeaders
+        )
+        async let keyTask = APIClient.getJSON(keyComponents.url!, headers: APIClient.changanHeaders)
+
+        let vcObject = try await vcTask
+        let keyObject = try await keyTask
+
+        guard let vcDict = vcObject as? [String: Any],
+              let pinVerifyCode = vcDict.string("data"), !pinVerifyCode.isEmpty else {
+            throw ControlError.server("PIN 校验初始化失败")
+        }
         guard let keyDict = keyObject as? [String: Any],
               let publicKeyB64 = keyDict.string("data"), !publicKeyB64.isEmpty else {
             throw ControlError.server("安全密钥获取失败")
@@ -145,7 +155,9 @@ public enum NativeControlService {
         return CommandResult(ok: success, message: "\(message) [code=\(code)]", taskId: taskId)
     }
 
-    /// 回读一条指令的车端执行结果。轮询最多 ~12s（车端指令串行，通常几秒内完成）。
+    /// 回读一条指令的车端执行结果（1.15.1 加速：仅查 1 次，不 sleep）。
+    /// execute 返回 code=0 即代表长安服务器已受理并入队，绝大多数情况车端随即执行；
+    /// 这里只做一次轻量确认（成功则标注「车端已执行」），查不到也不阻塞、不误判失败。
     private static func verifyTask(taskId: String, carId: String, token: String) async -> (ok: Bool, text: String)? {
         guard var components = URLComponents(string: APIConfig.iovBaseURL + "/car/getControlInfo") else {
             return nil
@@ -155,22 +167,20 @@ public enum NativeControlService {
         let params: [(String, String)] = [
             ("token", token), ("carId", carId), ("id", taskId)
         ]
-        for _ in 0..<6 {
-            guard let object = try? await APIClient.postForm(url, params: params, headers: APIClient.changanHeaders),
-                  let dict = object as? [String: Any],
-                  let data = dict["data"] as? [String: Any] else {
-                return nil
-            }
-            let status = data.string("handleStatus") ?? ""
-            if status == "Completed" {
-                let hc = data.int("handleCode") ?? (data.string("handleCode").flatMap { Int($0) } ?? -1)
-                let desc = data.string("handleStatusDesc") ?? ""
-                let ok = hc == 0
-                return (ok, ok ? "车端已执行" : "车端未执行：\(desc)（code=\(hc)）")
-            }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard let object = try? await APIClient.postForm(url, params: params, headers: APIClient.changanHeaders),
+              let dict = object as? [String: Any],
+              let data = dict["data"] as? [String: Any] else {
+            return nil
         }
-        return (true, "指令已发送到车机（车端执行中，请稍后看车况）")
+        let status = data.string("handleStatus") ?? ""
+        if status == "Completed" {
+            let hc = data.int("handleCode") ?? (data.string("handleCode").flatMap { Int($0) } ?? -1)
+            let desc = data.string("handleStatusDesc") ?? ""
+            let ok = hc == 0
+            return (ok, ok ? "车端已执行" : "车端未执行：\(desc)（code=\(hc)）")
+        }
+        // 尚未完成也按「已发送」处理，不再等待轮询
+        return (true, "指令已发送到车机")
     }
 }
 
