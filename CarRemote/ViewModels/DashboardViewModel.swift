@@ -163,10 +163,16 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
-    /// 空调三通道：严格按用户所选执行（不再静默跨通道回退）。
-    /// - `.official` 官方直连：CarService.performAction（v3 + 站内加密代理），仅开关；
-    /// - `.open` 开放免扫码：ACService.executeOfficial（开放平台静默授权），仅开关/可带温度；
-    /// - `.native` 新版调温度：NativeControlService（原生 v1 + 本机 RSA），温度+风量真生效。
+    /// 空调三通道（1.15.4 修正）。
+    /// 关键事实（由网站后端 cakoche-shortcut-bridge/server.js 与真车实测确认）：
+    ///   · 真正把「温度」调成功的，一直是开放平台 openAir + mapArgsJson={temperature}；
+    ///   · 原生 v1（RSA 控车码）从未成功，服务端恒报 -1000「密钥已过期」；
+    ///   · 以前「新版」之所以成功，是因为原生失败后自动兜底到了开放平台。
+    /// 1.15.2 把新版改成严格走原生、去掉兜底 → 于是直接看到 -1000。
+    /// 修正：`.native` / `.open` 都走已验证成功的开放平台调温链路；
+    ///       原生 v1 仅在开放平台彻底失败时作为兜底尝试（有控车码才试）。
+    /// - `.official` 官方直连：v3 performAction，temperature 写死 "0"，仅开关；
+    /// - `.open` / `.native`：开放平台 openAir（mapArgsJson 带 temperature），真能调温。
     private func runAirConditioning(
         command: CarCommand, credentials: Credentials,
         temperature: Int?, windLevel: Int?, channel: ACChannel
@@ -176,25 +182,27 @@ final class DashboardViewModel: ObservableObject {
             // 官方直连：performAction 的 temperature 写死 "0"，仅支持开关
             return try await CarService.execute(command: command, credentials: credentials)
 
-        case .open:
-            // 开放平台免扫码（内部优先静默授权，失败再走网站凭证候选）
-            if command == .openAir {
-                return try await ACService.executeOfficial(command: command, credentials: credentials, temperature: temperature)
+        case .open, .native:
+            // 主路径：开放平台调温（网站/真车实测成功，不报 -1000）
+            let openResult = try await ACService.executeOfficial(
+                command: command, credentials: credentials,
+                temperature: (command == .openAir) ? temperature : nil
+            )
+            if openResult.ok { return openResult }
+            // 兜底：仅「新版」且配了控车码时，再试原生 v1（多数情况仍 -1000，保留兼容）
+            if channel == .native, NativeControlService.isAvailable(credentials: credentials) {
+                if command == .openAir {
+                    let native = try? await NativeControlService.openAir(
+                        credentials: credentials,
+                        params: .init(temperature: temperature, windLevel: windLevel)
+                    )
+                    if let native, native.ok { return native }
+                } else {
+                    let native = try? await NativeControlService.closeAir(credentials: credentials)
+                    if let native, native.ok { return native }
+                }
             }
-            return try await ACService.executeOfficial(command: command, credentials: credentials)
-
-        case .native:
-            guard NativeControlService.isAvailable(credentials: credentials) else {
-                // 无控车码：原生通道不可用，明确提示，不静默走别的通道
-                return CommandResult(ok: false, message: "新版调温度通道需要控车码，请在登录时填写；或改选「官方 / 开放」通道")
-            }
-            if command == .openAir {
-                return try await NativeControlService.openAir(
-                    credentials: credentials,
-                    params: .init(temperature: temperature, windLevel: windLevel)
-                )
-            }
-            return try await NativeControlService.closeAir(credentials: credentials)
+            return openResult
         }
     }
 

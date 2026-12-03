@@ -12,8 +12,9 @@ public enum ACMode: String, Codable, CaseIterable, Sendable {
 /// - `.official` 官方直连：CarService.performAction（v3 端点 + 站内 RSA 加密代理），仅开关；
 /// - `.open` 开放免扫码：ACService.executeOfficial，用内置凭证静默授权换 open_token，
 ///   走 open.iov.changan.com.cn 开放平台，仅开关（部分车型可带温度，车机常忽略）；
-/// - `.native` 新版调温度：NativeControlService，官方 App 原生 v1 通道，本机 PKCS#1 v1.5
-///   加密控车码 PIN，唯一能真正下发目标温度 + 风量的链路。
+/// - `.native` 新版调温度：主路径走开放平台 openAir + mapArgsJson={temperature}
+///   （网站 cakoche-shortcut-bridge/server.js 与真车实测成功的链路，不报 -1000）；
+///   原生 v1（NativeControlService，本机 RSA 控车码）服务端恒报 -1000，仅作兜底。
 public enum ACChannel: String, Codable, CaseIterable, Sendable {
     case official = "官方"
     case open = "开放"
