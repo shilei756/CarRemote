@@ -239,6 +239,13 @@ struct VehicleStatusPage: View {
                 .init("空气质量", Self.fmt(status.raw, ["airQualityInCarLevel", "airQuality", "airQualityLevel"], "级", 0)),
                 .init("风速档位", Self.fanText(status.raw)),
             ])
+            // 1.15.0 空调诊断行：下发后可直接看各字段真实值，确认温度/风速是否生效
+            Text(Self.acDiagText(status.raw))
+                .font(.system(size: 9))
+                .foregroundStyle(WebTheme.faint)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
         }
     }
 
@@ -334,18 +341,34 @@ struct VehicleStatusPage: View {
     }
 
     private static func acSetText(_ dict: [String: Any]) -> String {
-        // 网页优先取 air.temperature，缺失再退回顶层 airConditioningSetTemperature
-        var v = nestedVal(dict, "air", ["temperature", "setTemperature"])
-        if v == nil { v = val(dict, ["airConditioningSetTemperature", "acTemp"]) }
+        // 1.15.0 修正：真正的「设定温度」是顶层 airConditioningSetTemperature
+        //（与首屏「空调 X°C」一致）。air.temperature 是「出风温度」，不是设定值，
+        // 之前优先读它导致车况页显示 26°C 而首屏显示 18°C 的矛盾。
+        var v = val(dict, ["airConditioningSetTemperature", "acTemp", "setTemperature"])
+        if v == nil { v = nestedVal(dict, "air", ["setTemperature"]) }
         guard let v else { return "--" }
         return String(format: "%.0f ℃", v)
     }
 
     private static func fanText(_ dict: [String: Any]) -> String {
-        var v = nestedVal(dict, "air", ["wind", "windSpeed", "fanSpeed"])
+        // 1.15.0 修正：权威协议用 frontReqWindLevel 作为风量档位（也是判断空调真开
+        // 的依据），之前只读 air.wind 等，漏了这个字段。
+        var v = val(dict, ["frontReqWindLevel", "airConditioningHairRatings"])
+        if v == nil { v = nestedVal(dict, "air", ["wind", "windSpeed", "fanSpeed"]) }
         if v == nil { v = val(dict, ["windSpeed", "fanSpeed", "airVolume"]) }
         guard let v else { return "--" }
         return String(format: "%.0f 档", v)
+    }
+
+    /// 空调原始字段诊断（1.15.0）：一次看清下发后各字段真实值，定位温度/风速是否生效。
+    private static func acDiagText(_ dict: [String: Any]) -> String {
+        let setTemp = val(dict, ["airConditioningSetTemperature", "acTemp"])
+        let outTemp = nestedVal(dict, "air", ["temperature"])
+        let frontWind = val(dict, ["frontReqWindLevel"])
+        let airWind = nestedVal(dict, "air", ["wind"])
+        let airStatus = val(dict, ["airStatus"])
+        func s(_ v: Double?) -> String { v.map { String(format: "%.0f", $0) } ?? "--" }
+        return "诊断 设定:\(s(setTemp)) 出风:\(s(outTemp)) 前风量:\(s(frontWind)) air.wind:\(s(airWind)) 状态:\(s(airStatus))"
     }
 
     /// 从嵌套字典取值（如 air.temperature）

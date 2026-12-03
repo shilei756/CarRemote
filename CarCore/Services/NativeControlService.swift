@@ -100,8 +100,13 @@ public enum NativeControlService {
         }
         let encryptedPIN = try RSAHelper.encryptPKCS1v15(credentials.pin, publicKeyBase64: publicKeyB64)
 
-        // 5. 下发（v1 端点，form）
-        guard let executeURL = URL(string: APIConfig.iovBaseURL + "/control/execute") else {
+        // 5. 下发（v1 端点，form）。权威实测协议 token 走 URL query；
+        //    这里 query 与 body 都带，兼容两种网关读取方式。
+        guard var executeComponents = URLComponents(string: APIConfig.iovBaseURL + "/control/execute") else {
+            throw ControlError.invalidURL
+        }
+        executeComponents.queryItems = [URLQueryItem(name: "token", value: token)]
+        guard let executeURL = executeComponents.url else {
             throw ControlError.invalidURL
         }
         var params: [(String, String)] = [
@@ -128,7 +133,44 @@ public enum NativeControlService {
         if code == 1004 {
             return CommandResult(ok: false, message: "\(message)（需先做一次控车短信授权）", taskId: taskId)
         }
+
+        // 6. 回读车端真实执行结果：execute code=0 只代表「已入队」，
+        //    必须查 getControlInfo 且 handleStatus=Completed + handleCode=0 才算真执行。
+        if success, let taskId, !taskId.isEmpty {
+            if let verdict = await Self.verifyTask(taskId: taskId, carId: carId, token: token) {
+                return CommandResult(ok: verdict.ok, message: verdict.text, taskId: taskId)
+            }
+            // 查询接口本身失败时，保留「已发送」结论，不误判为失败
+        }
         return CommandResult(ok: success, message: "\(message) [code=\(code)]", taskId: taskId)
+    }
+
+    /// 回读一条指令的车端执行结果。轮询最多 ~12s（车端指令串行，通常几秒内完成）。
+    private static func verifyTask(taskId: String, carId: String, token: String) async -> (ok: Bool, text: String)? {
+        guard var components = URLComponents(string: APIConfig.iovBaseURL + "/car/getControlInfo") else {
+            return nil
+        }
+        components.queryItems = [URLQueryItem(name: "token", value: token)]
+        guard let url = components.url else { return nil }
+        let params: [(String, String)] = [
+            ("token", token), ("carId", carId), ("id", taskId)
+        ]
+        for _ in 0..<6 {
+            guard let object = try? await APIClient.postForm(url, params: params, headers: APIClient.changanHeaders),
+                  let dict = object as? [String: Any],
+                  let data = dict["data"] as? [String: Any] else {
+                return nil
+            }
+            let status = data.string("handleStatus") ?? ""
+            if status == "Completed" {
+                let hc = data.int("handleCode") ?? (data.string("handleCode").flatMap { Int($0) } ?? -1)
+                let desc = data.string("handleStatusDesc") ?? ""
+                let ok = hc == 0
+                return (ok, ok ? "车端已执行" : "车端未执行：\(desc)（code=\(hc)）")
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        return (true, "指令已发送到车机（车端执行中，请稍后看车况）")
     }
 }
 
