@@ -273,8 +273,8 @@ struct DashboardView: View {
             .sheet(isPresented: $viewModel.showLocationDetail) {
                 locationDetailSheet
             }
-            .sheet(isPresented: $viewModel.showACTempModal) {
-                ACTempSheet(viewModel: viewModel)
+            .fullScreenCover(isPresented: $viewModel.showACCenter) {
+                ACCenterSheet(viewModel: viewModel)
                     .environmentObject(appState)
             }
             .alert("确认执行", isPresented: confirmBinding) {
@@ -317,7 +317,7 @@ struct DashboardView: View {
             // 画面同时等比放大；点「车辆」相机退回车外并复原大小。
             CockpitStage(
                 currentTemp: status.acTempC,
-                onOpenAC: { temp in viewModel.confirmACTemp(temp) },
+                onOpenAC: { _ in viewModel.execute(.openAir) },   // 统一弹居中三通道控制台
                 onCloseAC: { viewModel.execute(.closeAir) }
             ) { isCockpit in
                 carModelContent(status: status, isCockpit: isCockpit)
@@ -683,18 +683,6 @@ struct DashboardView: View {
                     .foregroundStyle(WebTheme.txt)
                 Spacer(minLength: 8)
                 if settings.showACModeOnHome {
-                    if viewModel.acMode == .new {
-                        // 开通剩余日期（已开通才显示），位于「空调」左侧
-                        if let days = viewModel.acRemainingDays {
-                            Text("剩余 \(days) 天")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(days <= 1 ? WebTheme.red : WebTheme.green)
-                        } else {
-                            Text("需开通")
-                                .font(.system(size: 9))
-                                .foregroundStyle(WebTheme.amber)
-                        }
-                    }
                     Text("空调")
                         .font(.system(size: 10))
                         .foregroundStyle(WebTheme.faint)
@@ -1265,6 +1253,7 @@ struct ACTempSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var temp = 24
+    @State private var wind = 3
     @State private var initialized = false
 
     var body: some View {
@@ -1327,6 +1316,44 @@ struct ACTempSheet: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
 
+                // 风量 1~5 档（官方 App 原生通道；部分车型不支持时忽略）
+                VStack(spacing: 8) {
+                    HStack {
+                        Image(systemName: "wind")
+                            .font(.system(size: 13))
+                            .foregroundStyle(WebTheme.faint)
+                        Text("风量")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WebTheme.muted)
+                        Spacer()
+                        Text("\(wind) 档")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WebTheme.blue)
+                            .monospacedDigit()
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(1...5, id: \.self) { level in
+                            Button {
+                                wind = level
+                            } label: {
+                                Text("\(level)")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(wind == level ? .white : WebTheme.muted)
+                                    .frame(maxWidth: .infinity, minHeight: 36)
+                                    .background(wind == level ? WebTheme.blue : WebTheme.card2)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(WebTheme.border, lineWidth: wind == level ? 0 : 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("风量 \(level) 档")
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+
                 Spacer()
 
                 HStack(spacing: 12) {
@@ -1364,7 +1391,7 @@ struct ACTempSheet: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.executingCommand != nil)
-                    .accessibilityLabel("确认以 \(temp) 摄氏度开启空调")
+                    .accessibilityLabel("确认以 \(temp) 摄氏度、\(wind) 档风开启空调")
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -1373,6 +1400,7 @@ struct ACTempSheet: View {
         .onAppear {
             guard !initialized else { return }
             temp = viewModel.defaultACTemp(currentCarTemp: appState.status?.acTempC)
+            wind = SharedStore.loadACLastWind() ?? 3
             initialized = true
         }
         .compatOnChange(of: viewModel.executingCommand) { newValue in
@@ -1383,9 +1411,9 @@ struct ACTempSheet: View {
         }
     }
 
-    /// 确认：防误触开启时先弹确认框（confirmPending 会带上温度），否则直接下发
+    /// 确认：防误触开启时先弹确认框（confirmPending 会带上温度/风量），否则直接下发
     private func confirm() {
-        viewModel.confirmACTemp(temp)
+        viewModel.confirmACTemp(temp, wind: wind)
         if viewModel.pendingConfirm == nil {
             dismiss()
         }

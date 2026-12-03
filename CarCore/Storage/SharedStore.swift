@@ -784,11 +784,15 @@ public enum SharedStore {
         static let fuelRecords = "carremote.fuelRecords"
         static let maintenanceRecords = "carremote.maintenanceRecords"
         static let acMode = "carremote.acMode"
+        static let acChannel = "carremote.acChannel"
         static let appTheme = "carremote.appTheme"
         static let sakuraEnabled = "carremote.sakuraEnabled"
         static let acActivationExpire = "carremote.acActivationExpire"
         static let acOpenRefreshToken = "carremote.acOpenRefreshToken"
         static let acLastTemp = "carremote.acLastTemp"
+        static let acLastWind = "carremote.acLastWind"
+        static let cachedCarId = "carremote.cachedCarId"
+        static let cachedCarIdPhone = "carremote.cachedCarIdPhone"
         static let serverBaseURL = "carremote.serverBaseURL"
         static let mythTheme = "carremote.mythTheme"
         static let customCarName = "carremote.customCarName"
@@ -797,24 +801,6 @@ public enum SharedStore {
         static let vehicleAlertReasons = "carremote.vehicleAlertReasons"
         /// 1.10.0 小组件防误触开关（独立轻量键，供小组件在免签环境也能读到）
         static let widgetGuard = "carremote.widgetGuardEnabled"
-        /// 激活码门禁：已激活绑定的手机号（空表示未激活）
-        static let activatedPhone = "carremote.activatedPhone"
-    }
-
-    // MARK: - 激活码门禁（一次作废 + 绑定手机号，状态存本地）
-    /// 已激活绑定的手机号；nil = 未激活，需先输激活码
-    public static func loadActivatedPhone() -> String? {
-        let v = UserDefaults.standard.string(forKey: Key.activatedPhone) ?? ""
-        return v.isEmpty ? nil : v
-    }
-
-    public static func saveActivatedPhone(_ phone: String?) {
-        let v = phone ?? ""
-        if v.isEmpty {
-            UserDefaults.standard.removeObject(forKey: Key.activatedPhone)
-        } else {
-            UserDefaults.standard.set(v, forKey: Key.activatedPhone)
-        }
     }
 
     /// 1.11.1：正式版车型自动识别开关（车架号 seriesCode 自动切车模）。
@@ -1084,6 +1070,21 @@ public enum SharedStore {
         for d in allDefaults { d.set(mode.rawValue, forKey: Key.acMode) }
     }
 
+    /// 空调居中弹窗选择的通道（官方直连 / 开放免扫码 / 新版调温度）。
+    /// 与 acMode 一样遍历候选组，保证重签 / 小组件环境也能读到。
+    /// 默认 `.native`（原生 v1 调温度通道，唯一能真正下发温度）。
+    public static func loadACChannel() -> ACChannel {
+        for d in allDefaults {
+            if let raw = d.string(forKey: Key.acChannel),
+               let channel = ACChannel(rawValue: raw) { return channel }
+        }
+        return .native
+    }
+
+    public static func saveACChannel(_ channel: ACChannel) {
+        for d in allDefaults { d.set(channel.rawValue, forKey: Key.acChannel) }
+    }
+
     /// 空调开通到期时间（刷新 token 剩余有效期换算，用于「剩余 X 天」展示）
     public static func loadACActivationExpire() -> Date? {
         defaults?.object(forKey: Key.acActivationExpire) as? Date
@@ -1143,6 +1144,48 @@ public enum SharedStore {
                 d.set(temp, forKey: Key.acLastTemp)
             } else {
                 d.removeObject(forKey: Key.acLastTemp)
+            }
+        }
+    }
+
+    /// 上次开空调选择的风量（1~5 档），官方 App 原生通道用。
+    public static func loadACLastWind() -> Int? {
+        for d in allDefaults {
+            let w = d.integer(forKey: Key.acLastWind)
+            if (1...5).contains(w) { return w }
+        }
+        return nil
+    }
+
+    public static func saveACLastWind(_ wind: Int?) {
+        for d in allDefaults {
+            if let wind, (1...5).contains(wind) {
+                d.set(wind, forKey: Key.acLastWind)
+            } else {
+                d.removeObject(forKey: Key.acLastWind)
+            }
+        }
+    }
+
+    /// 缓存车辆 ID（1.15.1 加速：控车时优先用缓存 carId，省去每次拉车辆列表）。
+    /// 与手机号绑定，换账号时不复用，避免串号。
+    public static func loadCachedCarId(for phone: String) -> String? {
+        for d in allDefaults {
+            guard let s = d.string(forKey: Key.cachedCarId), !s.isEmpty else { continue }
+            let bound = d.string(forKey: Key.cachedCarIdPhone) ?? ""
+            if bound.isEmpty || bound == phone { return s }
+        }
+        return nil
+    }
+
+    public static func saveCachedCarId(_ carId: String?, phone: String) {
+        for d in allDefaults {
+            if let carId, !carId.isEmpty {
+                d.set(carId, forKey: Key.cachedCarId)
+                d.set(phone, forKey: Key.cachedCarIdPhone)
+            } else {
+                d.removeObject(forKey: Key.cachedCarId)
+                d.removeObject(forKey: Key.cachedCarIdPhone)
             }
         }
     }

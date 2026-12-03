@@ -6,6 +6,29 @@ public enum ACMode: String, Codable, CaseIterable, Sendable {
     case official = "官方版" // 网页版 performAction：直连长安链路
 }
 
+/// 空调控制「通道」（居中弹窗三选一，1.15.2 新增）。
+///
+/// 三条是真下发到车机的不同链路，不要混用：
+/// - `.official` 官方直连：CarService.performAction（v3 端点 + 站内 RSA 加密代理），仅开关；
+/// - `.open` 开放免扫码：ACService.executeOfficial，用内置凭证静默授权换 open_token，
+///   走 open.iov.changan.com.cn 开放平台，仅开关（部分车型可带温度，车机常忽略）；
+/// - `.native` 新版调温度：NativeControlService，官方 App 原生 v1 通道，本机 PKCS#1 v1.5
+///   加密控车码 PIN，唯一能真正下发目标温度 + 风量的链路。
+public enum ACChannel: String, Codable, CaseIterable, Sendable {
+    case official = "官方"
+    case open = "开放"
+    case native = "新版"
+
+    /// 弹窗按钮下方的副标题，帮助理解每条链路的差异
+    public var subtitle: String {
+        switch self {
+        case .official: return "官方直连"
+        case .open: return "开放 · 免扫码"
+        case .native: return "调温度"
+        }
+    }
+}
+
 /// 空调开通二维码
 public struct ACQRCode: Sendable {
     /// 二维码图片数据（PNG）

@@ -18,13 +18,23 @@ final class DashboardViewModel: ObservableObject {
 
     // 空调
     @Published var acMode: ACMode
+    /// 空调居中弹窗三选一通道（官方直连 / 开放免扫码 / 新版调温度）
+    @Published var acChannel: ACChannel
     @Published var showACQR = false
     /// 空调开通剩余天数（nil = 未开通或查询失败，界面隐藏）
     @Published var acRemainingDays: Int?
-    /// 开空调调温弹窗（新版链路，网页版 openAcTempModal）
+    /// 开空调调温弹窗（兼容旧调用；主界面已改用居中弹窗 showACCenter）
     @Published var showACTempModal = false
+    /// 空调居中弹窗（官方 / 开放免扫码 / 新版调温度 三选一）
+    @Published var showACCenter = false
+    /// 居中弹窗是否由「关空调」入口唤起（决定默认选中「关闭」还是「开启」）
+    @Published var acCenterStartsClosed = false
     /// 防误触确认待执行的开空调目标温度（调温弹窗确认后仍需二次确认时携带）
     @Published var pendingTemp: Int?
+    /// 防误触确认待执行的开空调目标风量（1~5 档）
+    @Published var pendingWind: Int?
+    /// 防误触确认待执行的空调通道（居中弹窗选定）
+    @Published var pendingChannel: ACChannel?
 
     // 更多功能面板
     @Published var showHistoryActions = false
@@ -40,6 +50,7 @@ final class DashboardViewModel: ObservableObject {
     init(appState: AppState) {
         self.appState = appState
         acMode = SharedStore.loadACMode()
+        acChannel = SharedStore.loadACChannel()
     }
 
     var settings: AppSettings {
@@ -53,8 +64,10 @@ final class DashboardViewModel: ObservableObject {
     /// 1.10.0：取消闭锁方式选择层——「闭锁」直接下发普通锁车，
     ///「一键闭锁」作为快捷栏独立按钮直接下发组合指令（LockDoor → 4.5s → CloseWindow）。
     func execute(_ command: CarCommand) {
-        if command == .openAir, acMode == .new {
-            showACTempModal = true
+        // 开/关空调统一弹居中控制台（官方 / 开放免扫码 / 新版调温度 三选一）
+        if command == .openAir || command == .closeAir {
+            acCenterStartsClosed = (command == .closeAir)
+            showACCenter = true
             return
         }
         if settings.needsConfirm(command: command) {
@@ -68,13 +81,19 @@ final class DashboardViewModel: ObservableObject {
         guard let command = pendingConfirm else { return }
         pendingConfirm = nil
         let temp = pendingTemp
+        let wind = pendingWind
+        let channel = pendingChannel
         pendingTemp = nil
-        run(command, temperature: temp)
+        pendingWind = nil
+        pendingChannel = nil
+        run(command, temperature: temp, windLevel: wind, channel: channel)
     }
 
     func cancelPending() {
         pendingConfirm = nil
         pendingTemp = nil
+        pendingWind = nil
+        pendingChannel = nil
     }
 
     /// 调温弹窗默认温度（网页版优先级）：上次使用 > 车机当前设定 > 24
@@ -86,58 +105,118 @@ final class DashboardViewModel: ObservableObject {
         return 24
     }
 
-    /// 调温弹窗「开启空调」：记住温度 →（开了防误触则先确认）→ 随指令下发
-    func confirmACTemp(_ temp: Int) {
-        SharedStore.saveACLastTemp(temp)
-        if settings.needsConfirm(command: .openAir) {
-            pendingConfirm = .openAir
-            pendingTemp = temp
-            return
-        }
-        run(.openAir, temperature: temp)
+    /// 调温弹窗「开启空调」：记住温度/风量 →（开了防误触则先确认）→ 随指令下发
+    /// （旧入口兼容：走当前选中的通道；居中弹窗请用 confirmACCenter）
+    func confirmACTemp(_ temp: Int, wind: Int? = nil) {
+        confirmACCenter(.openAir, channel: acChannel, temperature: temp, wind: wind)
     }
 
-    private func run(_ command: CarCommand, temperature: Int? = nil) {
+    /// 居中弹窗确认：选择通道 + 开/关 → 记住选择 →（开了防误触则先确认）→ 按通道下发
+    func confirmACCenter(
+        _ command: CarCommand, channel: ACChannel,
+        temperature: Int?, wind: Int?
+    ) {
+        SharedStore.saveACChannel(channel)
+        SharedStore.saveACMode(channel == .official ? .official : .new)
+        acChannel = channel
+        if let temperature { SharedStore.saveACLastTemp(temperature) }
+        if let wind { SharedStore.saveACLastWind(wind) }
+        if settings.needsConfirm(command: command) {
+            pendingConfirm = command
+            pendingTemp = temperature
+            pendingWind = wind
+            pendingChannel = channel
+            return
+        }
+        run(command, temperature: temperature, windLevel: wind, channel: channel)
+    }
+
+    private func run(
+        _ command: CarCommand, temperature: Int? = nil,
+        windLevel: Int? = nil, channel: ACChannel? = nil
+    ) {
         guard let appState, let credentials = appState.credentials else { return }
         executingCommand = command
+        let channel = channel ?? SharedStore.loadACChannel()
         Task {
             defer { executingCommand = nil }
             do {
                 let result: CommandResult
-                if (command == .openAir || command == .closeAir), acMode == .new {
-                    // 空调新版链路（网页版 newAC：开放平台，需已扫码开通）
-                    result = try await ACService.executeOfficial(command: command, credentials: credentials, temperature: temperature)
+                if command == .openAir || command == .closeAir {
+                    // 空调：按用户所选通道三选一下发
+                    result = try await runAirConditioning(
+                        command: command, credentials: credentials,
+                        temperature: temperature, windLevel: windLevel, channel: channel
+                    )
                 } else {
-                    // 其余指令与空调官方版（网页版 performAction：直连长安链路）
+                    // 其余指令：直连长安链路
                     result = try await CarService.execute(command: command, credentials: credentials)
                 }
-                toast = toastText(command: command, result: result, temperature: temperature)
+                toast = toastText(command: command, result: result, temperature: temperature, windLevel: windLevel, channel: channel)
                 WidgetCenter.shared.reloadAllTimelines()
                 if result.ok {
                     await appState.refreshStatus()
                 }
             } catch {
-                var message = error.localizedDescription
-                if (command == .openAir || command == .closeAir), acMode == .new,
-                   message.contains("开通") || message.contains("凭证") {
-                    message += "，点击「更多功能 → 空调开通」扫码授权"
-                }
-                toast = "❌ \(command.displayName)失败：\(message)"
+                toast = "❌ \(command.displayName)失败：\(error.localizedDescription)"
             }
         }
     }
 
-    private func toastText(command: CarCommand, result: CommandResult, temperature: Int? = nil) -> String {
-        if result.ok {
-            // 一键闭锁是两条指令的组合，直接展示合并后的执行结果
-            if command == .oneKeyLock { return "✅ \(result.message)" }
-            if command == .openAir, let temperature {
-                return "✅ 开空调指令已发送（目标 \(temperature)°C）"
+    /// 空调三通道：严格按用户所选执行（不再静默跨通道回退）。
+    /// - `.official` 官方直连：CarService.performAction（v3 + 站内加密代理），仅开关；
+    /// - `.open` 开放免扫码：ACService.executeOfficial（开放平台静默授权），仅开关/可带温度；
+    /// - `.native` 新版调温度：NativeControlService（原生 v1 + 本机 RSA），温度+风量真生效。
+    private func runAirConditioning(
+        command: CarCommand, credentials: Credentials,
+        temperature: Int?, windLevel: Int?, channel: ACChannel
+    ) async throws -> CommandResult {
+        switch channel {
+        case .official:
+            // 官方直连：performAction 的 temperature 写死 "0"，仅支持开关
+            return try await CarService.execute(command: command, credentials: credentials)
+
+        case .open:
+            // 开放平台免扫码（内部优先静默授权，失败再走网站凭证候选）
+            if command == .openAir {
+                return try await ACService.executeOfficial(command: command, credentials: credentials, temperature: temperature)
             }
+            return try await ACService.executeOfficial(command: command, credentials: credentials)
+
+        case .native:
+            guard NativeControlService.isAvailable(credentials: credentials) else {
+                // 无控车码：原生通道不可用，明确提示，不静默走别的通道
+                return CommandResult(ok: false, message: "新版调温度通道需要控车码，请在登录时填写；或改选「官方 / 开放」通道")
+            }
+            if command == .openAir {
+                return try await NativeControlService.openAir(
+                    credentials: credentials,
+                    params: .init(temperature: temperature, windLevel: windLevel)
+                )
+            }
+            return try await NativeControlService.closeAir(credentials: credentials)
+        }
+    }
+
+    private func toastText(
+        command: CarCommand, result: CommandResult,
+        temperature: Int? = nil, windLevel: Int? = nil, channel: ACChannel? = nil
+    ) -> String {
+        let route = channel.map { "[\($0.rawValue)] " } ?? ""
+        if result.ok {
+            if command == .oneKeyLock { return "✅ \(result.message)" }
+            if command == .openAir {
+                var detail: [String] = []
+                if let temperature { detail.append("\(temperature)°C") }
+                if let windLevel { detail.append("\(windLevel) 档风") }
+                let suffix = detail.isEmpty ? "" : "（\(detail.joined(separator: " · "))）"
+                return "✅ \(route)开空调指令已发送\(suffix)"
+            }
+            if command == .closeAir { return "✅ \(route)关空调指令已发送" }
             return "✅ \(command.displayName)指令已发送"
         }
         if command == .oneKeyLock { return "❌ \(result.message)" }
-        return "❌ \(command.displayName)失败：\(result.message)"
+        return "❌ \(route)\(command.displayName)失败：\(result.message)"
     }
 
     // MARK: - 空调模式
