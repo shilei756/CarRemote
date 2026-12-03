@@ -13,7 +13,9 @@ import CarCore
 struct ACCenterSheet: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var viewModel: DashboardViewModel
-    @Environment(\.dismiss) private var dismiss
+
+    /// 1.15.3：改用 overlay 呈现，dismiss 环境值会误关父页面，统一走标志位关闭
+    private func close() { viewModel.showACCenter = false }
 
     @State private var channel: ACChannel
     @State private var temp: Int
@@ -45,7 +47,7 @@ struct ACCenterSheet: View {
             // 遮罩：点击空白处关闭（提供滑动之外的第二条关闭路径）
             Color.black.opacity(0.42)
                 .ignoresSafeArea()
-                .onTapGesture { dismiss() }
+                .onTapGesture { close() }
                 .accessibilityHidden(true)
 
             card
@@ -61,7 +63,7 @@ struct ACCenterSheet: View {
             } else if didStart {
                 // 指令执行完毕（回到 nil）：结果由 toast 提示后自动收起
                 didStart = false
-                dismiss()
+                close()
             }
         }
     }
@@ -87,7 +89,7 @@ struct ACCenterSheet: View {
                     .accessibilityLabel(running ? "空调运行中" : "空调已关闭")
                 }
                 Spacer(minLength: 8)
-                Button { dismiss() } label: {
+                Button { close() } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 24))
                         .foregroundStyle(WebTheme.faint)
@@ -279,8 +281,8 @@ struct ACCenterSheet: View {
             command, channel: channel,
             temperature: tempToSend, wind: windToSend
         )
-        // 总是先收起全屏控制台：若触发防误触确认，父视图的 .alert 才能正常显示
-        dismiss()
+        // 总是先收起控制台：若触发防误触确认，父视图的 .alert 才能正常显示
+        close()
     }
 
     // MARK: 文案

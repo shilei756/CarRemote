@@ -273,9 +273,14 @@ struct DashboardView: View {
             .sheet(isPresented: $viewModel.showLocationDetail) {
                 locationDetailSheet
             }
-            .fullScreenCover(isPresented: $viewModel.showACCenter) {
-                ACCenterSheet(viewModel: viewModel)
-                    .environmentObject(appState)
+            // 1.15.3：由 fullScreenCover 改为 overlay——fullScreenCover 会替换底层
+            // 界面（整屏灰底），overlay 则悬浮在原车控页之上，形成真正的居中弹窗。
+            .overlay {
+                if viewModel.showACCenter {
+                    ACCenterSheet(viewModel: viewModel)
+                        .environmentObject(appState)
+                        .zIndex(100)
+                }
             }
             .alert("确认执行", isPresented: confirmBinding) {
                 Button("取消", role: .cancel) { viewModel.cancelPending() }

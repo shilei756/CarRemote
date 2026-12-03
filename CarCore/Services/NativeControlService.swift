@@ -81,29 +81,30 @@ public enum NativeControlService {
             SharedStore.saveCachedCarId(carId, phone: credentials.phone)
         }
 
-        // 3+4. pinVerifyCode 与 RSA 公钥互不依赖，并行请求省一次往返（1.15.1 加速）
+        // 3. pinVerifyCode（一次性校验码）。
+        //    1.15.3：与 1.15.1 的「并行」改回串行。长安服务端把 pinVerifyCode 与
+        //    security/key 视为同一会话的配对凭证，并发会令密钥/校验码错配，
+        //    execute 被拒并返回 -1000「密钥已过期，请重新请求」。
+        //    1.15.0（真车实测调温成功那版）即为串行，这里恢复该顺序。
         guard let vcURL = URL(string: APIConfig.iovBaseURL + "/control/createPinVerifyCode") else {
             throw ControlError.invalidURL
         }
-        guard var keyComponents = URLComponents(string: APIConfig.iovBaseURL + "/security/key") else {
-            throw ControlError.invalidURL
-        }
-        keyComponents.queryItems = [URLQueryItem(name: "token", value: token)]
-
-        async let vcTask = APIClient.postForm(
+        let vcObject = try await APIClient.postForm(
             vcURL,
             params: [("token", token), ("carId", carId)],
             headers: APIClient.changanHeaders
         )
-        async let keyTask = APIClient.getJSON(keyComponents.url!, headers: APIClient.changanHeaders)
-
-        let vcObject = try await vcTask
-        let keyObject = try await keyTask
-
         guard let vcDict = vcObject as? [String: Any],
               let pinVerifyCode = vcDict.string("data"), !pinVerifyCode.isEmpty else {
             throw ControlError.server("PIN 校验初始化失败")
         }
+
+        // 4. RSA 公钥 + 本机加密 PIN（严格在校验码之后）
+        guard var keyComponents = URLComponents(string: APIConfig.iovBaseURL + "/security/key") else {
+            throw ControlError.invalidURL
+        }
+        keyComponents.queryItems = [URLQueryItem(name: "token", value: token)]
+        let keyObject = try await APIClient.getJSON(keyComponents.url!, headers: APIClient.changanHeaders)
         guard let keyDict = keyObject as? [String: Any],
               let publicKeyB64 = keyDict.string("data"), !publicKeyB64.isEmpty else {
             throw ControlError.server("安全密钥获取失败")
