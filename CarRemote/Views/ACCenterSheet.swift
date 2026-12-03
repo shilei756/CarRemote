@@ -152,7 +152,7 @@ struct ACCenterSheet: View {
                     .opacity(selected ? 0.85 : 0.7)
             }
             .foregroundStyle(selected ? WebTheme.txt : WebTheme.muted)
-            .frame(width: 66, minHeight: 54)
+            .frame(width: 66, height: 54)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(selected ? WebTheme.card : WebTheme.card2.opacity(0.55))
@@ -252,7 +252,7 @@ struct ACCenterSheet: View {
                     .font(.system(size: 14, weight: .semibold))
             }
             .foregroundStyle(on ? WebTheme.txt : WebTheme.muted)
-            .frame(width: 66, minHeight: 54)
+            .frame(width: 66, height: 54)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(on ? WebTheme.card : WebTheme.card2.opacity(0.55))

@@ -9,7 +9,6 @@ final class AppState: ObservableObject {
 
     enum Phase: Equatable {
         case loading
-        case needsActivation   // 激活码门禁：未激活先输激活码
         case loggedOut
         case needsCard
         case ready
@@ -81,11 +80,6 @@ final class AppState: ObservableObject {
     // MARK: - 会话恢复
 
     private func restore() {
-        // 激活码门禁：未激活的设备一律先进激活页，不加载任何授权态。
-        guard SharedStore.loadActivatedPhone() != nil else {
-            phase = .needsActivation
-            return
-        }
         guard let credentials = SharedStore.loadCredentials() else {
             phase = .loggedOut
             return
@@ -130,35 +124,38 @@ final class AppState: ObservableObject {
     /// 因为界面已用快照先行渲染，无需再回退到加载态。
     private func verifyAccess(_ credentials: Credentials, restoredSession: Bool = false, showLoading: Bool = true) async {
         if showLoading { phase = .loading }
-#if CAKOCHE
-        // CAKOCHE 保留原有网站白名单 + 卡密校验逻辑，不动。
         do {
             let status = try await CardService.status(phone: credentials.phone)
             cardStatus = status
+#if CAKOCHE
+            // 严格白名单：只认网站 regular 正式用户。卡密体验 / 今日兑换 /
+            // 授权已撤销一律清凭据回登录页，绝不进入主界面或卡密网关。
             guard status.isRegular else {
                 forceLogout(message: "该账号未在网站白名单内。CAKOCHE 仅限授权用户使用，请联系站主开通。")
                 return
             }
             phase = .ready
-        } catch {
-            forceLogout(message: "无法验证网站授权，请联网后重试。CAKOCHE 仅限白名单用户使用。")
-            return
-        }
 #else
-        // 直连模式：使用权由「激活码门禁 + 本地绑定手机号」保证，
-        // 不再查询自建网站的卡密 / 白名单 / 用量 / 管理入口。
-        // 激活门禁已在 restore()/activationCompleted() 前置于此，此处直接放行。
-        phase = .ready
+            if !status.authorized, restoredSession {
+                forceLogout(message: "登录已失效：体验权限已到期或授权已被撤销，请重新登录。")
+                return
+            }
+            phase = status.authorized ? .ready : .needsCard
 #endif
-        if phase == .ready {
-            // 直连模式不调用 reportUsage / refreshAdminRole（均为自建网站接口）。
-            // 车况刷新走长安官方接口，保留。
-            await refreshStatus()
+        } catch {
 #if CAKOCHE
+            // 校验不到就不放行，避免断网 / 接口异常绕过白名单
+            forceLogout(message: "无法验证网站授权，请联网后重试。CAKOCHE 仅限白名单用户使用。")
+#else
+            // 权限接口异常不阻塞正常用户（服务端仍会二次校验关键操作）
+            phase = .ready
+#endif
+        }
+        if phase == .ready {
             await reportUsage()
             await refreshAdminRole()
+            await refreshStatus()
             startAccessMonitor()
-#endif
         }
     }
 
@@ -172,20 +169,6 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - 登录 / 登出
-
-    /// 激活码验证通过：记下绑定的手机号，进入登录（验证码登录页会预填该手机号）。
-    func activationCompleted(phone: String) {
-        errorMessage = nil
-        SharedStore.saveActivatedPhone(phone)
-        // 若该手机号已有有效凭据，直接恢复；否则去登录页
-        if let credentials = SharedStore.loadCredentials(), credentials.phone == phone {
-            self.credentials = credentials
-            foregroundBeated = false
-            Task { await verifyAccess(credentials) }
-        } else {
-            phase = .loggedOut
-        }
-    }
 
     func loginCompleted(_ credentials: Credentials) {
         errorMessage = nil
@@ -249,8 +232,15 @@ final class AppState: ObservableObject {
             forceLogout(message: "账号授权已被撤销，请联系站主。")
         }
 #else
-        // 直连模式：使用权由激活码门禁保证，不查询自建网站卡密 / 白名单，无需运行时复查。
-        _ = credentials
+        // 卡密到期（体验用户 24 小时）
+        if let status = try? await CardService.status(phone: credentials.phone), !status.authorized {
+            forceLogout(message: "体验权限已到期：\(status.message ?? "体验卡自激活起 24 小时有效，请重新输入卡密或联系站主开通。")")
+            return
+        }
+        // 被移出白名单 / 被拉黑
+        if let ok = await CardService.authStatus(phone: credentials.phone, pin: credentials.pin), ok == false {
+            forceLogout(message: "账号已无法继续使用：当前账号的授权已被撤销，请重新登录或联系站主。")
+        }
 #endif
     }
     // MARK: - iOS 16 小组件深链控车
@@ -316,20 +306,17 @@ final class AppState: ObservableObject {
 
     func handleForeground() async {
         guard phase == .ready else { return }
-#if CAKOCHE
         if !foregroundBeated {
             foregroundBeated = true
             await reportUsage()
         }
-#endif
         await refreshStatus()
         await recheckAccess()
-#if CAKOCHE
-        // 空调到期自动续期走自建网站，直连模式不调用。
+        // #4 空调到期自动续期：回前台时静默尝试轮换延长，用户无需手动扫码。
+        // 作为独立后台任务，不打断车况刷新与权限复查。
         if let credentials {
             Task { await ACService.tryAutoRenew(credentials: credentials) }
         }
-#endif
     }
 
     private func reportUsage() async {

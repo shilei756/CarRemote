@@ -108,8 +108,6 @@ struct RootView: View {
             switch appState.phase {
             case .loading:
                 LaunchView()
-            case .needsActivation:
-                ActivationView()
             case .loggedOut:
                 LoginView()
             case .needsCard:

@@ -144,8 +144,22 @@ public struct CarStatus: @unchecked Sendable {
     }
 
     /// 空调设定温度 °C
+    /// 以用户网站（真车实测可用）为准：优先 air.temperature，范围 10~40，
+    /// 异常/缺失再退回顶层 airConditioningSetTemperature / acTemp。
     public var acTempC: Double? {
-        Self.number(raw, ["airConditioningSetTemperature", "acTemp"])
+        if let v = Self.nestedNumber(raw, "air", ["temperature"]), (10...40).contains(v) {
+            return v
+        }
+        if let v = Self.number(raw, ["airConditioningSetTemperature", "acTemp"]), (10...40).contains(v) {
+            return v
+        }
+        return Self.nestedNumber(raw, "air", ["setTemperature"])
+    }
+
+    /// 嵌套字典取值（如 air.temperature）
+    private static func nestedNumber(_ dict: [String: Any], _ parent: String, _ keys: [String]) -> Double? {
+        guard let sub = dict[parent] as? [String: Any] else { return nil }
+        return number(sub, keys)
     }
 
     // MARK: - 胎压 kPa（左前 / 右前 / 左后 / 右后）
