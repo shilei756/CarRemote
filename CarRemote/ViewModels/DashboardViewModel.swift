@@ -142,12 +142,15 @@ final class DashboardViewModel: ObservableObject {
         if NativeControlService.isAvailable(credentials: credentials) {
             do {
                 if command == .openAir {
-                    return try await NativeControlService.openAir(
+                    let nativeResult = try await NativeControlService.openAir(
                         credentials: credentials,
                         params: .init(temperature: temperature, windLevel: windLevel)
                     )
+                    // 原生通道返回 ok=false 也要回退，不能把失败直接抛给用户
+                    if nativeResult.ok { return nativeResult }
                 } else {
-                    return try await NativeControlService.closeAir(credentials: credentials)
+                    let nativeResult = try await NativeControlService.closeAir(credentials: credentials)
+                    if nativeResult.ok { return nativeResult }
                 }
             } catch {
                 // 原生通道失败 → 继续回退

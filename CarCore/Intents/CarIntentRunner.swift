@@ -36,22 +36,27 @@ public enum CarIntentRunner {
             let isAC = (command == .openAir || command == .closeAir)
             let result: CommandResult
             if isAC {
+                // 原生通道可用时先试；返回 ok=false 或抛错都要回退
+                var nativeResult: CommandResult? = nil
                 if NativeControlService.isAvailable(credentials: credentials) {
                     do {
+                        let r: CommandResult
                         if command == .openAir {
-                            result = try await NativeControlService.openAir(
+                            r = try await NativeControlService.openAir(
                                 credentials: credentials,
                                 params: .init(temperature: temperature,
                                               windLevel: SharedStore.loadACLastWind())
                             )
                         } else {
-                            result = try await NativeControlService.closeAir(credentials: credentials)
+                            r = try await NativeControlService.closeAir(credentials: credentials)
                         }
+                        if r.ok { nativeResult = r }
                     } catch {
-                        result = try await ACService.executeOfficial(command: command,
-                                                                    credentials: credentials,
-                                                                    temperature: temperature)
+                        // 原生通道异常 → 继续回退
                     }
+                }
+                if let nativeResult {
+                    result = nativeResult
                 } else {
                     result = try await ACService.executeOfficial(command: command,
                                                                 credentials: credentials,

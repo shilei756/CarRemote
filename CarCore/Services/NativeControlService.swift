@@ -105,6 +105,7 @@ public enum NativeControlService {
             throw ControlError.invalidURL
         }
         var params: [(String, String)] = [
+            ("token", token),
             ("carId", carId),
             ("cmd", cmd),
             ("pin", encryptedPIN),
