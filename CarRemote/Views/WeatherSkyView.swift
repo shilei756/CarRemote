@@ -113,7 +113,8 @@ struct WeatherSkyView: UIViewRepresentable {
                 p.closeSubpath()
                 ctx.setFillColor(UIColor(red: 1, green: 0.9, blue: 0.52,
                                          alpha: dim ? 0.14 : 0.28).cgColor)
-                ctx.fill(p)
+                ctx.addPath(p)
+                ctx.fillPath()
                 ctx.restoreGState()
             }
             ctx.restoreGState()
