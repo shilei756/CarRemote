@@ -69,6 +69,8 @@ struct DashboardView: View {
     @StateObject private var weatherService = WeatherService()
     /// 1.16.1：天气效果预览（仅站主入口）。"auto" 用实时天气，否则用手动选的天气。
     @State private var weatherPreview: String = SharedStore.weatherPreview
+    /// 1.16.3：车况栏卡片在屏幕坐标的 frame，作为雨-water花/雪堆积落点（含卡片宽度）
+    @State private var weatherImpactRect: CGRect = .zero
 
     private var settings: AppSettings { SharedStore.loadSettings() }
 
@@ -166,7 +168,16 @@ struct DashboardView: View {
                         }
                         if let status = appState.status {
                             carStage(status: status)
+                            // 1.16.3：上报车况栏卡片的 frame（屏幕坐标），作为水花/积雪落点，
+                            // 并将效果严格限制在卡片宽度内，不再画满整屏。
                             vehicleInfoCard(status: status)
+                                .background(
+                                    GeometryReader { geo in
+                                        Color.clear
+                                            .preference(key: WeatherImpactRectKey.self,
+                                                        value: geo.frame(in: .global))
+                                    }
+                                )
                             quickControlsCard
                             moreControlsCard
                             // 位置改为点击才查询（对齐网页版），默认只显示入口卡
@@ -192,6 +203,8 @@ struct DashboardView: View {
             .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeWeatherPreview)) { note in
                 weatherPreview = note.object as? String ?? "auto"
             }
+            // 1.16.3：接收车况栏卡片 frame，驱动水花/积雪落点（滚动时实时跟随）
+            .onPreferenceChange(WeatherImpactRectKey.self) { weatherImpactRect = $0 }
             .refreshable {
                 await appState.refreshStatus()
             }
@@ -223,6 +236,15 @@ struct DashboardView: View {
                 .ignoresSafeArea()
             }
             .navigationBarHidden(true)
+            // 1.16.3：全屏降水前景层——雨丝/六角雪花贯穿整屏，
+            // 雨砸车况栏卡片顶沿溅水花、雪在车况栏卡片顶沿堆积（厚度有上限），
+            // 效果严格限制在车况栏卡片宽度内。不拦截任何触摸。
+            .overlay {
+                WeatherPrecipitationView(weather: effectiveWeather, impactRect: weatherImpactRect)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
             // 「查询车况」即时反馈条：位于安全区下方，绝不与状态栏重叠
             .overlay(alignment: .top) {
                 if let fb = refreshFeedback {
