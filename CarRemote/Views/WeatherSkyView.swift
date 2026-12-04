@@ -145,24 +145,44 @@ struct WeatherSkyView: UIViewRepresentable {
 
         private func drawCloudPuff(_ ctx: CGContext, _ cx: CGFloat, _ cy: CGFloat,
                                    _ s: CGFloat, dark: Bool) {
-            // 一朵云由 6 个圆团错落构成：先画底部阴影层，再画顶部受光层
+            // 一朵云由 6 个圆团错落构成。
+            // 阴/雨/雪：深灰体积云；晴/多云：白净体积云 + 灰蓝轮廓底，
+            // 否则纯白云铺在浅色壁纸上会融进背景，只剩太阳（真机反馈的问题）。
             let blobs: [(CGFloat, CGFloat, CGFloat)] = [
                 (-30, 5, 21), (-10, -7, 27), (14, -9, 25),
                 (36, 4, 19), (4, 9, 23), (-18, 11, 18)
             ]
-            // 阴影层
-            for b in blobs {
-                let x = cx + b.0 * s, y = cy + b.1 * s + 5 * s, r = b.2 * s * 1.18
-                let col = dark ? UIColor(red: 0.28, green: 0.32, blue: 0.38, alpha: 0.40)
-                               : UIColor(white: 0.60, alpha: 0.16)
-                radialFill(ctx, x, y, r, col)
-            }
-            // 受光层
-            for b in blobs {
-                let x = cx + b.0 * s, y = cy + b.1 * s, r = b.2 * s
-                let col = dark ? UIColor(red: 0.56, green: 0.60, blue: 0.66, alpha: 0.72)
-                               : UIColor.white.withAlphaComponent(0.95)
-                radialFill(ctx, x, y, r, col)
+            if dark {
+                // 深灰云：底影 + 受光层
+                for b in blobs {
+                    let x = cx + b.0 * s, y = cy + b.1 * s + 5 * s, r = b.2 * s * 1.18
+                    radialFill(ctx, x, y, r, UIColor(red: 0.28, green: 0.32, blue: 0.38, alpha: 0.40))
+                }
+                for b in blobs {
+                    let x = cx + b.0 * s, y = cy + b.1 * s, r = b.2 * s
+                    radialFill(ctx, x, y, r, UIColor(red: 0.56, green: 0.60, blue: 0.66, alpha: 0.72))
+                }
+            } else {
+                // 1) 灰蓝轮廓底：比白团大一圈，让云在浅色壁纸上露出清晰边缘
+                for b in blobs {
+                    let x = cx + b.0 * s, y = cy + b.1 * s + 4 * s, r = b.2 * s * 1.32
+                    radialFill(ctx, x, y, r, UIColor(red: 0.40, green: 0.48, blue: 0.60, alpha: 0.46))
+                }
+                // 2) 底部冷灰阴影，增加体积感
+                for b in blobs {
+                    let x = cx + b.0 * s, y = cy + b.1 * s + 6 * s, r = b.2 * s * 1.12
+                    radialFill(ctx, x, y, r, UIColor(red: 0.56, green: 0.62, blue: 0.70, alpha: 0.38))
+                }
+                // 3) 白色云体（略上移，让下缘露出轮廓底）
+                for b in blobs {
+                    let x = cx + b.0 * s, y = cy + b.1 * s - 1.5 * s, r = b.2 * s
+                    radialFill(ctx, x, y, r, UIColor.white.withAlphaComponent(0.98))
+                }
+                // 4) 顶部冷白高光，提升蓬松层次
+                for b in blobs where b.1 < 0 {
+                    let x = cx + b.0 * s - 3 * s, y = cy + b.1 * s - 5 * s, r = b.2 * s * 0.72
+                    radialFill(ctx, x, y, r, UIColor(red: 0.93, green: 0.96, blue: 1.0, alpha: 0.92))
+                }
             }
         }
 

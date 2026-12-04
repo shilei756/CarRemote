@@ -67,8 +67,15 @@ struct DashboardView: View {
     @StateObject private var scrollMonitor = ScrollActivityMonitor()
     /// 1.15.7：手机实时天气（定位 + Open-Meteo），驱动车模太阳/乌云/雨/雪场景
     @StateObject private var weatherService = WeatherService()
+    /// 1.16.1：天气效果预览（仅站主入口）。"auto" 用实时天气，否则用手动选的天气。
+    @State private var weatherPreview: String = SharedStore.weatherPreview
 
     private var settings: AppSettings { SharedStore.loadSettings() }
+
+    /// 实际生效的天气：默认跟随手机实时；站主手动预览时覆盖。
+    private var effectiveWeather: String {
+        weatherPreview == "auto" ? (weatherService.kind?.rawValue ?? "clear") : weatherPreview
+    }
 
     /// 1.15.9：按时段问候（车牌下方）。5-11 早上、11-13 中午、13-18 下午、其余晚上。
     private var greetingText: String {
@@ -179,7 +186,12 @@ struct DashboardView: View {
                 }
             .scrollMonitor(scrollMonitor)
             // 1.15.7：把手机实时天气注入到车模舞台（云端 three.js 渲染太阳/乌云/雨/雪）
-            .environment(\.carWeather, weatherService.kind?.rawValue ?? "clear")
+            // 1.16.1：站主手动预览时以预览值覆盖，方便真机查看全部天气效果
+            .environment(\.carWeather, effectiveWeather)
+            // 1.16.1：预览值在「我的」里改动后，切回控车页立即生效（TabView 不重建子页）
+            .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeWeatherPreview)) { note in
+                weatherPreview = note.object as? String ?? "auto"
+            }
             .refreshable {
                 await appState.refreshStatus()
             }
@@ -204,7 +216,7 @@ struct DashboardView: View {
                     // 1.16.0：原生全屏天气天空层——云/太阳/雨雪/雾画在主页上方，
                     // 与车模 WebView 完全解耦（进页面即渲染，不等 glb，加载时不糊满屏）。
                     // 只覆盖屏幕上方 340pt（车牌 + 车模区域），内容层在其上正常显示。
-                    WeatherSkyView(weather: weatherService.kind?.rawValue ?? "clear")
+                    WeatherSkyView(weather: effectiveWeather)
                         .frame(height: 340)
                         .allowsHitTesting(false)
                 }

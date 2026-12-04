@@ -818,6 +818,19 @@ public enum SharedStore {
         get { UserDefaults.standard.object(forKey: cloudCar3DKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: cloudCar3DKey) }
     }
+
+    /// 1.16.1：天气效果预览（真机查看全部天气用）。
+    /// "auto" = 跟随手机实时天气（默认）；其余为 clear/cloudy/overcast/fog/rain/snow。
+    private static let weatherPreviewKey = "carremote.weatherPreview"
+    public static var weatherPreview: String {
+        get { UserDefaults.standard.string(forKey: weatherPreviewKey) ?? "auto" }
+        set {
+            UserDefaults.standard.set(newValue, forKey: weatherPreviewKey)
+            NotificationCenter.default.post(name: didChangeWeatherPreview, object: newValue)
+        }
+    }
+    public static let didChangeWeatherPreview = Notification.Name("carremote.didChangeWeatherPreview")
+
     /// 正式版自动识别切换车型外观时发出（object 为 CarModelStyle），供设置页刷新选中态。
     public static let didAutoModelStyle = Notification.Name("carremote.didAutoModelStyle")
 

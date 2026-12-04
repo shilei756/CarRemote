@@ -253,20 +253,9 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("打开 3D 车模库")
             rowDivider
-            // 3D 车模开关（仅当车型有可用 3D 资产时显示；1.1.2 起暂时禁用 3D 车模）
+            // 1.16.1：正式版控车页默认就是 3D 车模（无 2D 档），原「3D 车模」开关已失效，移除。
             if CarModelStyle.yidong.has3DModel {
-                actionRow(symbol: "cube.fill", tint: WebTheme.blue,
-                          title: "3D 车模", subtitle: "控车页显示可旋转的三维车模，关闭后显示平面车图",
-                          trailing: {
-                    Text(settings.car3DEnabled ? "已开启" : "已关闭")
-                        .font(.system(size: 12))
-                        .foregroundStyle(WebTheme.muted)
-                }) {
-                    settings.car3DEnabled.toggle()
-                    saveSettings()
-                }
-                rowDivider
-                // 1.15.9：原「3D/2D 切换」入口现改为「云端/本地车模」切换。
+                // 原「3D/2D 切换」入口现为「云端/本地车模」切换。
                 // 云端：three.js 长焦显大、流畅、不占包体（默认）；本地：RealityKit 逐扇车门车窗联动。
                 actionRow(symbol: cloudCar3D ? "icloud.fill" : "iphone", tint: WebTheme.purple,
                           title: "车模引擎", subtitle: cloudCar3D ? "云端渲染，更流畅（默认）" : "本地渲染，车门车窗逐扇联动",
@@ -276,6 +265,14 @@ struct SettingsView: View {
                         .foregroundStyle(WebTheme.blue)
                 }) {
                     withAnimation(.easeInOut(duration: 0.2)) { cloudCar3D.toggle() }
+                }
+                rowDivider
+            }
+            // 1.16.1：天气效果预览（仅站主可见）——真机查看全部 6 种天气，默认「自动跟随实时」。
+            if appState.credentials?.phone == APIConfig.ownerPhone {
+                linkRow(symbol: "cloud.sun.fill", tint: Color.cyan,
+                        title: "天气效果预览", subtitle: "真机查看晴/多云/阴/雾/雨/雪全部效果（仅站主）") {
+                    WeatherPreviewPage()
                 }
                 rowDivider
             }
@@ -769,6 +766,61 @@ struct SettingsView: View {
 
     private func saveSettings() {
         SharedStore.saveSettings(settings)
+    }
+}
+
+// MARK: - 天气效果预览（1.16.1，仅站主入口）
+/// 真机查看全部天气效果：默认「自动跟随实时」，手动选某一项即覆盖主页天空层与云端车模。
+struct WeatherPreviewPage: View {
+    @State private var selection: String = SharedStore.weatherPreview
+
+    private let options: [(code: String, title: String, symbol: String)] = [
+        ("auto", "自动跟随实时天气", "location.fill"),
+        ("clear", "晴（太阳 + 白云）", "sun.max.fill"),
+        ("cloudy", "多云", "cloud.sun.fill"),
+        ("overcast", "阴", "cloud.fill"),
+        ("fog", "雾", "cloud.fog.fill"),
+        ("rain", "雨", "cloud.rain.fill"),
+        ("snow", "雪", "cloud.snow.fill")
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(options, id: \.code) { opt in
+                    Button {
+                        selection = opt.code
+                        SharedStore.weatherPreview = opt.code
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: opt.symbol)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(WebTheme.blue)
+                                .frame(width: 24)
+                            Text(opt.title)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(WebTheme.txt)
+                            Spacer()
+                            if selection == opt.code {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(WebTheme.blue)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("天气预览：\(opt.title)")
+                }
+            } header: {
+                Text("选择要预览的天气")
+            } footer: {
+                Text("默认「自动跟随实时天气」，即按你手机所在地实时获取。手动选择后，主页天空层与云端车模都会切换成该天气，方便你在真机上查看全部效果；改回「自动」即恢复实时跟随。此入口仅站主可见。")
+            }
+        }
+        .hideScrollBackground()
+        .inlineTitle("天气效果预览")
     }
 }
 
