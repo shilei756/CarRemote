@@ -206,7 +206,7 @@ struct WeatherPrecipitationView: UIViewRepresentable {
         private func drawSnow(_ ctx: CGContext, _ w: CGFloat, _ h: CGFloat) {
             let n = 88
             let img = flakeImage
-            let base = img.size.width / UIScreen.main.scale
+            let base = img.size.width   // point 尺寸（=28）
             for i in 0..<n {
                 let x0 = rnd(i) * w
                 let speed = 32 + rnd(i + 100) * 52

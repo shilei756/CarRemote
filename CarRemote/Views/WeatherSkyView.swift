@@ -255,20 +255,20 @@ struct WeatherSkyView: UIViewRepresentable {
             case "clear":
                 // 晴天：只要太阳，缓慢自转
                 let img = sunImage(dim: false)
-                let side = img.size.width / UIScreen.main.scale
+                let side = img.size.width   // img.size 已是 point 尺寸
                 let l = addImage(img, frame: CGRect(x: w - side / 2 - 52, y: 62 - side / 2,
                                                     width: side, height: side))
                 addSpin(l, duration: 90)
 
             case "cloudy":
                 let simg = sunImage(dim: true)
-                let sside = simg.size.width / UIScreen.main.scale
+                let sside = simg.size.width   // point 尺寸
                 addImage(simg, frame: CGRect(x: w - sside / 2 - 52, y: 62 - sside / 2,
                                              width: sside, height: sside))
                 for i in 0..<5 {
                     let s: CGFloat = 0.72 + rnd(i + 51) * 0.62
                     let img = cloudImage(dark: false, scale: s)
-                    let side = img.size.width / UIScreen.main.scale
+                    let side = img.size.width   // img.size 已是 point 尺寸
                     let baseX = rnd(i + 11) * (w * 0.9) - 10
                     let cy = 58 + CGFloat(i % 2) * 20 + rnd(i + 31) * 12
                     let l = addImage(img, frame: CGRect(x: baseX - side / 2, y: cy - side / 2,
@@ -282,7 +282,7 @@ struct WeatherSkyView: UIViewRepresentable {
                 for i in 0..<6 {
                     let s: CGFloat = 0.72 + rnd(i + 51) * 0.62
                     let img = cloudImage(dark: true, scale: s)
-                    let side = img.size.width / UIScreen.main.scale
+                    let side = img.size.width   // img.size 已是 point 尺寸
                     let baseX = rnd(i + 11) * (w * 0.9) - 10
                     let cy = 58 + CGFloat(i % 2) * 20 + rnd(i + 31) * 12
                     let l = addImage(img, frame: CGRect(x: baseX - side / 2, y: cy - side / 2,
