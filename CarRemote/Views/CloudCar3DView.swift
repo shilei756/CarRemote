@@ -22,6 +22,9 @@ struct CloudCar3DView: UIViewRepresentable {
     // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
     private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
     private static let shareCode = "65NAQRQKFS"
+    /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
+    /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
+    private static let assetVer = "20261205a"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -79,12 +82,14 @@ struct CloudCar3DView: UIViewRepresentable {
     }
 
     private var urlString: String {
-        Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)"
+        Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)&v=\(Self.assetVer)"
     }
 
     private func load(_ webView: WKWebView) {
         guard let url = URL(string: urlString) else { return }
-        webView.load(URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20))
+        // 用 init 后首次加载忽略本地缓存，确保拿到最新 viewer.js 取景算法；
+        // 之后正常缓存，避免每次进页面都重新下载 3MB+ 的 glb。
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
     }
 
     /// 组装车况字典（键名与 viewer.js 的 sync 对应；只传车门，动画名不存在时 JS 端会忽略）
