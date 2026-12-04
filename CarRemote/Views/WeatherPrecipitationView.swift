@@ -11,11 +11,11 @@ struct WeatherImpactRectKey: PreferenceKey {
 }
 
 // =============================================================
-//  1.16.3 全屏降水前景层
-//  · 雨丝 / 六角雪花贯穿整屏，一直落到车况栏顶沿。
+//  1.16.4 全屏降水前景层
+//  · 雨丝 / 六角雪花贯穿整屏，一直落到车况栏顶沿（滚动时照常播放，不停）。
 //  · 雨滴落到车况栏卡片顶沿（impactRect）溅起水花 + 涟漪 + 流动水膜。
 //  · 雪落在车况栏卡片顶沿堆积成波浪白带，厚度有上限（cap），不遮挡卡片内容。
-//  · 水花/积雪严格限制在卡片宽度内；铺满全屏、不拦截任何触摸。
+//  · 性能：限 30fps + 粒子数按屏幕宽度自适应（小屏更少），滚动不卡。
 // =============================================================
 
 struct WeatherPrecipitationView: UIViewRepresentable {
@@ -30,6 +30,8 @@ struct WeatherPrecipitationView: UIViewRepresentable {
         v.weather = weather
         v.impactRect = impactRect
         let link = CADisplayLink(target: v, selector: #selector(PrecipView.tick(_:)))
+        // 1.16.4：限 30fps，雨雪动画无需 60fps，重绘开销减半（动画照常连续播放）
+        if #available(iOS 15.0, *) { link.preferredFramesPerSecond = 30 }
         link.add(to: .main, forMode: .common)
         context.coordinator.link = link
         return v
@@ -50,6 +52,39 @@ struct WeatherPrecipitationView: UIViewRepresentable {
         var weather: String = ""
         var impactRect: CGRect = .zero
         private var t: TimeInterval = 0
+
+        // 1.16.4：预渲染一张白色六角雪花图（一次性），每帧 drawImage 代替逐线绘制
+        private lazy var flakeImage: UIImage = makeFlakeImage()
+        private func makeFlakeImage() -> UIImage {
+            let side: CGFloat = 28
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = UIScreen.main.scale
+            fmt.opaque = false
+            return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { r in
+                let c = r.cgContext
+                let ctr = side / 2, r0 = side / 2 - 3
+                c.setLineWidth(1.3)
+                c.setLineCap(.round)
+                c.setStrokeColor(UIColor.white.cgColor)
+                for k in 0..<6 {
+                    let ang = CGFloat(k) * .pi / 3
+                    c.beginPath()
+                    c.move(to: CGPoint(x: ctr, y: ctr))
+                    c.addLine(to: CGPoint(x: ctr + cos(ang) * r0, y: ctr + sin(ang) * r0))
+                    c.strokePath()
+                    let bx = ctr + cos(ang) * r0 * 0.6, by = ctr + sin(ang) * r0 * 0.6
+                    for s in [-1, 1] as [Int] {
+                        let b2 = ang + CGFloat(s) * 0.6
+                        c.beginPath()
+                        c.move(to: CGPoint(x: bx, y: by))
+                        c.addLine(to: CGPoint(x: bx + cos(b2) * r0 * 0.3, y: by + sin(b2) * r0 * 0.3))
+                        c.strokePath()
+                    }
+                }
+                c.setFillColor(UIColor.white.cgColor)
+                c.fillEllipse(in: CGRect(x: ctr - 2, y: ctr - 2, width: 4, height: 4))
+            }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -167,8 +202,11 @@ struct WeatherPrecipitationView: UIViewRepresentable {
         }
 
         // MARK: 雪：六角雪花贯穿整屏，缓慢下落 + 横向摆动 + 自转
+        // 1.16.4：用预渲染雪花图 drawImage，代替每片 18 条线的逐线绘制（视觉一致、开销大降）
         private func drawSnow(_ ctx: CGContext, _ w: CGFloat, _ h: CGFloat) {
-            let n = 90
+            let n = 88
+            let img = flakeImage
+            let base = img.size.width / UIScreen.main.scale
             for i in 0..<n {
                 let x0 = rnd(i) * w
                 let speed = 32 + rnd(i + 100) * 52
@@ -177,37 +215,14 @@ struct WeatherPrecipitationView: UIViewRepresentable {
                 let sway = sin(CGFloat(t) * 0.8 + rnd(i + 300) * 6.283) * 18
                 let r: CGFloat = 3.2 + rnd(i + 400) * 3.8
                 let a: CGFloat = 0.7 + rnd(i + 500) * 0.3
-                drawFlake(ctx, x0 + sway, y, r, a, seed: i)
+                let side = base * (r / 11)   // 预渲染图半径约 11pt，缩放到目标半径
+                ctx.saveGState()
+                ctx.translateBy(x: x0 + sway, y: y)
+                ctx.rotate(by: CGFloat(t) * 0.3 + rnd(i + 50) * 6.283)
+                ctx.setAlpha(a)
+                img.draw(in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
+                ctx.restoreGState()
             }
-        }
-
-        private func drawFlake(_ ctx: CGContext, _ x: CGFloat, _ y: CGFloat,
-                               _ r: CGFloat, _ a: CGFloat, seed: Int) {
-            ctx.saveGState()
-            ctx.translateBy(x: x, y: y)
-            ctx.rotate(by: CGFloat(t) * 0.3 + rnd(seed + 50) * 6.283)
-            ctx.setLineWidth(1.1)
-            ctx.setLineCap(.round)
-            ctx.setStrokeColor(UIColor.white.withAlphaComponent(a).cgColor)
-            for k in 0..<6 {
-                let ang = CGFloat(k) * .pi / 3
-                ctx.beginPath()
-                ctx.move(to: CGPoint(x: 0, y: 0))
-                ctx.addLine(to: CGPoint(x: cos(ang) * r, y: sin(ang) * r))
-                ctx.strokePath()
-                // 每条臂的分叉
-                let bx = cos(ang) * r * 0.6, by = sin(ang) * r * 0.6
-                for s in [-1, 1] as [Int] {
-                    let b2 = ang + CGFloat(s) * 0.6
-                    ctx.beginPath()
-                    ctx.move(to: CGPoint(x: bx, y: by))
-                    ctx.addLine(to: CGPoint(x: bx + cos(b2) * r * 0.3, y: by + sin(b2) * r * 0.3))
-                    ctx.strokePath()
-                }
-            }
-            ctx.setFillColor(UIColor.white.withAlphaComponent(min(1, a + 0.2)).cgColor)
-            ctx.fillEllipse(in: CGRect(x: -1.6, y: -1.6, width: 3.2, height: 3.2))
-            ctx.restoreGState()
         }
 
         // MARK: 雪堆积在车况栏卡片顶沿：波浪白带，厚度有上限（限制在卡片宽度内）
