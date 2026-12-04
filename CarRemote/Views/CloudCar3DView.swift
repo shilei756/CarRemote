@@ -37,32 +37,49 @@ struct CloudCar3DView: UIViewRepresentable {
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
 
-        /// 把 App 车况同步到云端车模（车门/车窗/灯光/车轮）
-        func sync(_ state: [String: Any]) {
-            guard let webView else { return }
-            // 等页面 ready 后再注入；未 ready 时存起来，ready 时补发
-            lastState = state
-            guard let json = try? JSONSerialization.data(withJSONObject: state, options: []),
-                  let js = String(data: json, encoding: .utf8) else { return }
-            webView.evaluateJavaScript("window.Car3D && window.Car3D.sync(\(js))", completionHandler: nil)
+        private func stateJSON() -> String {
+            (try? JSONSerialization.data(withJSONObject: lastState, options: []))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         }
 
-        /// 1.15.7：切换天气场景（不重载页面，直接调 JS）
+        /// 把 App 车况同步到云端车模（车门/车窗/灯光/车轮）。
+        /// 先写入页面全局变量 window.__pendingState（不依赖 window.Car3D，脚本未加载也能存）；
+        /// 若车模已就绪则立即注入，否则由 onCar3DReady 钩子在真正就绪时补发。
+        func sync(_ state: [String: Any]) {
+            lastState = state
+            guard let webView else { return }
+            let js = "window.__pendingState=\(stateJSON());"
+                + "if(window.Car3D&&window.Car3D.ready)window.Car3D.sync(window.__pendingState);"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        /// 1.15.7：切换天气场景（不重载页面，直接调 JS）。同样先存全局，再视 ready 立即注入。
         func setWeather(_ code: String) {
             lastWeather = code
             guard let webView else { return }
-            webView.evaluateJavaScript("window.Car3D && window.Car3D.setWeather('\(code)')",
-                                       completionHandler: nil)
+            let js = "window.__pendingWeather='\(code)';"
+                + "if(window.Car3D&&window.Car3D.ready)window.Car3D.setWeather(window.__pendingWeather);"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        /// viewer.js 的车模 load 完成后会调用 window.onCar3DReady(code)。
+        /// 页面脚本是串行异步注入的，didFinish 时 window.Car3D 还没定义，
+        /// 所以必须挂这个钩子，在车模真正就绪时把缓存的车况+天气补发进去，
+        /// 否则「天气比 glb 先返回」时注入丢失、天气永远停在默认晴天。
+        private func installReadyHook(on webView: WKWebView) {
+            let js = "window.onCar3DReady=function(){if(window.Car3D){"
+                + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
+                + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);}};"
+            webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             self.webView = webView
-            // 页面加载完成后补发一次车况 + 天气
-            guard let json = try? JSONSerialization.data(withJSONObject: lastState, options: []),
-                  let js = String(data: json, encoding: .utf8), !lastState.isEmpty else { return }
-            webView.evaluateJavaScript("window.Car3D && window.Car3D.sync(\(js))", completionHandler: nil)
-            webView.evaluateJavaScript("window.Car3D && window.Car3D.setWeather('\(lastWeather)')",
-                                       completionHandler: nil)
+            // 先装就绪钩子，再推当前缓存：此刻脚本多半还没加载，赋值会成功、注入被短路，
+            // 等 onCar3DReady 触发时由钩子完成真正的注入。
+            installReadyHook(on: webView)
+            sync(lastState)
+            setWeather(lastWeather)
         }
     }
 
