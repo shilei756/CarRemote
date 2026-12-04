@@ -122,9 +122,8 @@ struct CloudCar3DView: UIViewRepresentable {
             var view: UIView? = webView.superview
             while let v = view {
                 if let scroll = v as? UIScrollView {
-                    if let outerPan = scroll.panGestureRecognizer {
-                        outerPan.requireGestureRecognizerToFail(blocker)
-                    }
+                    // panGestureRecognizer 非 Optional，直接 require(toFail:)（Swift 5.9+ 新名）
+                    scroll.panGestureRecognizer.require(toFail: blocker)
                     break
                 }
                 view = v.superview
