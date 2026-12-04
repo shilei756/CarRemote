@@ -20,6 +20,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         case clear      // 晴
         case cloudy     // 多云
         case overcast   // 阴
+        case fog        // 雾（WMO 45/48）
         case rain       // 雨
         case snow       // 雪
     }
@@ -138,15 +139,17 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     /// WMO weather_code → 车模场景
-    /// 0 晴；1-2 多云；3 阴；45/48 雾(按阴)；51-67 雨；71-77 雪；80-82 阵雨；85-86 阵雪；95+ 雷雨(按雨)
+    /// 0 晴；1-2 多云；3 阴；45/48 雾；51-67 雨；71-77 雪；80-82 阵雨；85-86 阵雪；95+ 雷雨(按雨)
     static func map(code: Int) -> Kind {
         switch code {
         case 0:
             return .clear
         case 1, 2:
             return .cloudy
-        case 3, 45, 48:
+        case 3:
             return .overcast
+        case 45, 48:
+            return .fog
         case 51...67, 80...82, 95...99:
             return .rain
         case 71...77, 85...86:

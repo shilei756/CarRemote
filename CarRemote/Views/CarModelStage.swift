@@ -690,28 +690,7 @@ struct CarVisual3DStage: View {
                         .accessibilityLabel("重置车模视角")
                     }
                     #endif
-                    // 1.15.5：云端 / 本地车模切换（云端显大流畅、本地保留逐扇车门车窗联动）
-                    if show3D, activeModelName?.hasSuffix(".glb") == true {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) { cloudCar3D.toggle() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: cloudCar3D ? "icloud.fill" : "iphone")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(cloudCar3D ? "云端" : "本地")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .foregroundStyle(cloudCar3D ? WebTheme.blue : WebTheme.txt)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Color(.secondarySystemBackground).opacity(0.85))
-                            .clipShape(Capsule())
-                            .overlay(Capsule().strokeBorder(
-                                cloudCar3D ? WebTheme.blue.opacity(0.5) : WebTheme.border, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(cloudCar3D ? "当前云端车模，点按切换为本地" : "当前本地车模，点按切换为云端")
-                    }
+                    // 1.15.9：云端 / 本地切换已移到「我的」页，车模区不再显示，画面更干净。
                     Spacer()
                     // 1.15.7：按用户要求去掉「外/内」座舱视角切换（不再提供座舱内部视角）。
                     // 3D / 2D 胶囊滑块：正式版去掉 2D 档，隐藏该滑块；CAKOCHE 保留

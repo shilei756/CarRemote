@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var settings: AppSettings = SharedStore.loadSettings()
+    /// 1.15.9：云端/本地车模切换（与 CarModelStage 同键；默认云端更流畅）
+    @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     // 1.11.3：「切换车型」默认折叠，点标题展开，只列车名不显示 2D 车图
     @State private var carModelExpanded = false
     @State private var showLogoutConfirm = false
@@ -262,6 +264,18 @@ struct SettingsView: View {
                 }) {
                     settings.car3DEnabled.toggle()
                     saveSettings()
+                }
+                rowDivider
+                // 1.15.9：原「3D/2D 切换」入口现改为「云端/本地车模」切换。
+                // 云端：three.js 长焦显大、流畅、不占包体（默认）；本地：RealityKit 逐扇车门车窗联动。
+                actionRow(symbol: cloudCar3D ? "icloud.fill" : "iphone", tint: WebTheme.purple,
+                          title: "车模引擎", subtitle: cloudCar3D ? "云端渲染，更流畅（默认）" : "本地渲染，车门车窗逐扇联动",
+                          trailing: {
+                    Text(cloudCar3D ? "云端" : "本地")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WebTheme.blue)
+                }) {
+                    withAnimation(.easeInOut(duration: 0.2)) { cloudCar3D.toggle() }
                 }
                 rowDivider
             }

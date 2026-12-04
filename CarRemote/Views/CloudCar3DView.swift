@@ -26,16 +26,26 @@ struct CloudCar3DView: UIViewRepresentable {
     private static let shareCode = "65NAQRQKFS"
     /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
     /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261205b"
+    private static let assetVer = "20261205c"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
         weak var webView: WKWebView?
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
+
+        /// 1.15.9：车模区拖动拦截手势的空回调。手势本体只用于「占用」拖动，
+        /// cancelsTouchesInView=false 让触摸继续传给 JS 的 OrbitControls 旋转车模。
+        @objc func carPanBlocked(_ gesture: UIPanGestureRecognizer) {}
+
+        /// 与 WKWebView 内部手势共存，保证 JS 仍能收到 touch 做车模旋转。
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            return true
+        }
 
         private func stateJSON() -> String {
             (try? JSONSerialization.data(withJSONObject: lastState, options: []))
@@ -94,8 +104,33 @@ struct CloudCar3DView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
-        webView.scrollView.isScrollEnabled = false   // 车模区不吃滚动，纵向滑动透传给页面
+        webView.scrollView.isScrollEnabled = false   // WebView 自身不滚动
         webView.scrollView.bounces = false
+
+        // 1.15.9：拦截车模区的拖动，不让外层 SwiftUI ScrollView 跟着滚。
+        // 关键：cancelsTouchesInView=false，触摸仍传给 JS 的 OrbitControls 旋转车模；
+        // 手势本身只「占位」，阻止它向下/向上传递到外层滚动视图。
+        let blocker = UIPanGestureRecognizer(target: context.coordinator,
+                                             action: #selector(Coordinator.carPanBlocked(_:)))
+        blocker.cancelsTouchesInView = false
+        blocker.delegate = context.coordinator
+        webView.addGestureRecognizer(blocker)
+
+        // 下一个 runloop 找到外层 UIScrollView，让它的 pan 与本拦截手势互斥：
+        // 用户在车模上拖动 → blocker 先识别 → 外层 pan 被系统压制 → 页面不动。
+        DispatchQueue.main.async {
+            var view: UIView? = webView.superview
+            while let v = view {
+                if let scroll = v as? UIScrollView {
+                    if let outerPan = scroll.panGestureRecognizer {
+                        outerPan.requireGestureRecognizerToFail(blocker)
+                    }
+                    break
+                }
+                view = v.superview
+            }
+        }
+
         load(webView)
         return webView
     }

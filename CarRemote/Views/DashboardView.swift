@@ -70,6 +70,18 @@ struct DashboardView: View {
 
     private var settings: AppSettings { SharedStore.loadSettings() }
 
+    /// 1.15.9：按时段问候（车牌下方）。5-11 早上、11-13 中午、13-18 下午、其余晚上。
+    private var greetingText: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let period: String
+        switch hour {
+        case 5..<11:  period = "早上好"
+        case 11..<13: period = "中午好"
+        case 13..<18: period = "下午好"
+        default:      period = "晚上好"
+        }
+        return "\(period)，尊贵的车主"
+    }
 
     var body: some View {
         NavStack {
@@ -80,31 +92,39 @@ struct DashboardView: View {
                     VStack(spacing: 12) {
                         // 顶部行：车名 DIY 胶囊 + 刷新钮齐平（iOS 26 导航栏会把按钮重塑成图标导致文字被裁，故放内容区）
                         HStack {
-                            Button {
-                                nameDraft = appState.customCarName
-                                showNameEditor = true
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(appState.carName.isEmpty ? "我的爱车" : appState.carName)
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(WebTheme.txt)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(WebTheme.faint)
+                            // 1.15.9：车牌（车名）胶囊 + 下方时段问候语「XX好，尊贵的车主」
+                            VStack(alignment: .leading, spacing: 4) {
+                                Button {
+                                    nameDraft = appState.customCarName
+                                    showNameEditor = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(appState.carName.isEmpty ? "我的爱车" : appState.carName)
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(WebTheme.txt)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                        Image(systemName: "pencil")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(WebTheme.faint)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(WebTheme.card2)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(WebTheme.border, lineWidth: 1)
+                                    )
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(WebTheme.card2)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(WebTheme.border, lineWidth: 1)
-                                )
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("编辑车辆名称")
+
+                                Text(greetingText)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(WebTheme.muted)
+                                    .accessibilityLabel(greetingText)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("编辑车辆名称")
                             Spacer()
                             // 网页版 .icon-round 圆形刷新钮：仅重拉车况（不下发唤醒指令）
                             Button {
