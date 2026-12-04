@@ -490,6 +490,8 @@ struct CarVisual3DStage: View {
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
+    /// 1.15.5：云端 3D 车模开关（three.js 长焦显大 + 不占包体）。与 SharedStore.cloudCar3D 同键。
+    @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     /// 加载失败仅本次运行回退 2D，不写持久化档位，避免一次失败长期锁在 2D。
     @State private var failedFallback2D = false
     /// 只读：档位由持久化的 stageUse2D 与本次运行失败回退共同决定。
@@ -558,9 +560,24 @@ struct CarVisual3DStage: View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 Group {
+                    // 1.15.5：云端 3D 车模（three.js 长焦显大、流畅、不占包体）。
+                    // 仅车外视角启用；座舱第一视角仍需本地 RealityKit 的车内相机控制。
+                    // 车型代号从 glb 文件名取（c211.glb → C211，viewer.js 内部已做大小写/代号映射）。
+                    if cloudCar3D && show3D && !cockpitInterior && !cockpitOverride,
+                       let name = activeModelName, name.hasSuffix(".glb") {
+                        CloudCar3DView(
+                            modelCode: name.replacingOccurrences(of: ".glb", with: ""),
+                            doorsAndWindows: doorsAndWindows,
+                            lightsOn: model.lightsOn,
+                            wheelsSpinning: model.wheelsSpinning
+                        )
+                        .id("cloud3d-\(name)")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(style.displayName)云端三维车模，可拖动旋转")
+                    }
                     // 座舱态一律启用座舱专用模型（可能是白逸动 c211），
                     // 车外态才用车型自己的 3D 资产；无资产时回退 2D 车图。
-                    if show3D && !model.loadFailed, let name = activeModelName {
+                    else if show3D && !model.loadFailed, let name = activeModelName {
                         ZStack {
                             CarModel3DRepresentable(state: model, modelName: name,
                                                     verticalPanRotates: isGLBModel && !(cockpitInterior || cockpitOverride),
@@ -619,13 +636,12 @@ struct CarVisual3DStage: View {
                         #endif
                     }
                 }
-                // 1.11.8：用户反馈车模太小，正式版车外舞台放大回接近网页版占比
-                // 148 → 216pt、座舱 236 → 292pt；仍去掉俯视/重置按钮保持纯净。
-                // CAKOCHE 维持原尺寸不动。
+                // 1.15.5：用户反馈车模太小，进一步放大舞台（云端版 FOV 10 长焦 + 更高舞台）。
+                // 正式版车外 216 → 280pt、座舱 292 → 320pt；CAKOCHE 200 → 260pt。
                 #if CAKOCHE
-                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 288 : 200))
+                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 300 : 260))
                 #else
-                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 292 : 216))
+                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 320 : 280))
                 #endif
 
                 HStack(alignment: .top) {
@@ -671,6 +687,28 @@ struct CarVisual3DStage: View {
                         .accessibilityLabel("重置车模视角")
                     }
                     #endif
+                    // 1.15.5：云端 / 本地车模切换（云端显大流畅、本地保留逐扇车门车窗联动）
+                    if show3D, activeModelName?.hasSuffix(".glb") == true {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { cloudCar3D.toggle() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: cloudCar3D ? "icloud.fill" : "iphone")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(cloudCar3D ? "云端" : "本地")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundStyle(cloudCar3D ? WebTheme.blue : WebTheme.txt)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color(.secondarySystemBackground).opacity(0.85))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().strokeBorder(
+                                cloudCar3D ? WebTheme.blue.opacity(0.5) : WebTheme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(cloudCar3D ? "当前云端车模，点按切换为本地" : "当前本地车模，点按切换为云端")
+                    }
                     Spacer()
                     // 外 / 内 视角切换：车库页独立使用才显示；首页由「座舱」胶囊托管，
                     // 避免与座舱胶囊重复且切到车内后按钮被放大裁切。

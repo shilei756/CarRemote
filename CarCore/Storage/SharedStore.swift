@@ -810,6 +810,14 @@ public enum SharedStore {
         get { UserDefaults.standard.object(forKey: modelAutoKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: modelAutoKey) }
     }
+
+    /// 1.15.5：云端 3D 车模开关（three.js + 云端 glb，显大流畅、不占包体）。
+    /// 默认开启；关闭则回退本地 RealityKit 车模（保留车门/车窗逐扇联动）。
+    private static let cloudCar3DKey = "carremote.cloudCar3D"
+    public static var cloudCar3D: Bool {
+        get { UserDefaults.standard.object(forKey: cloudCar3DKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: cloudCar3DKey) }
+    }
     /// 正式版自动识别切换车型外观时发出（object 为 CarModelStyle），供设置页刷新选中态。
     public static let didAutoModelStyle = Notification.Name("carremote.didAutoModelStyle")
 
