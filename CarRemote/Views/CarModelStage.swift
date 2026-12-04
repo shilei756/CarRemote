@@ -549,6 +549,8 @@ struct CarVisual3DStage: View {
 
     /// 1.13.1：控车页滚动状态（自定义 EnvironmentKey，未注入时为 nil，不会崩）
     @Environment(\.scrollMonitor) private var scrollMonitor
+    /// 1.15.7：手机实时天气（DashboardView 注入），驱动云端车模天气场景
+    @Environment(\.carWeather) private var carWeather
 
     /// 是否处于车内（座舱）视角
     private var cockpitInterior: Bool {
@@ -569,7 +571,8 @@ struct CarVisual3DStage: View {
                             modelCode: name.replacingOccurrences(of: ".glb", with: ""),
                             doorsAndWindows: doorsAndWindows,
                             lightsOn: model.lightsOn,
-                            wheelsSpinning: model.wheelsSpinning
+                            wheelsSpinning: model.wheelsSpinning,
+                            weather: carWeather
                         )
                         .id("cloud3d-\(name)")
                         .accessibilityElement(children: .ignore)
@@ -710,11 +713,7 @@ struct CarVisual3DStage: View {
                         .accessibilityLabel(cloudCar3D ? "当前云端车模，点按切换为本地" : "当前本地车模，点按切换为云端")
                     }
                     Spacer()
-                    // 外 / 内 视角切换：车库页独立使用才显示；首页由「座舱」胶囊托管，
-                    // 避免与座舱胶囊重复且切到车内后按钮被放大裁切。
-                    if !cockpitManaged && show3D && !model.loadFailed && style.model3DName != nil {
-                        viewModeSlider
-                    }
+                    // 1.15.7：按用户要求去掉「外/内」座舱视角切换（不再提供座舱内部视角）。
                     // 3D / 2D 胶囊滑块：正式版去掉 2D 档，隐藏该滑块；CAKOCHE 保留
                     #if !CAKOCHE
                     // 正式版一律 3D，无 2D 切换

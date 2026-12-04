@@ -18,13 +18,15 @@ struct CloudCar3DView: UIViewRepresentable {
     let doorsAndWindows: CarStatus.DoorsAndWindows?
     let lightsOn: Bool
     let wheelsSpinning: Bool
+    /// 1.15.7：手机实时天气 code（clear/cloudy/overcast/rain/snow），驱动车模天气场景
+    let weather: String
 
     // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
     private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
     private static let shareCode = "65NAQRQKFS"
     /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
     /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261205a"
+    private static let assetVer = "20261205b"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -33,6 +35,7 @@ struct CloudCar3DView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         weak var webView: WKWebView?
         var lastState: [String: Any] = [:]
+        var lastWeather: String = "clear"
 
         /// 把 App 车况同步到云端车模（车门/车窗/灯光/车轮）
         func sync(_ state: [String: Any]) {
@@ -44,12 +47,22 @@ struct CloudCar3DView: UIViewRepresentable {
             webView.evaluateJavaScript("window.Car3D && window.Car3D.sync(\(js))", completionHandler: nil)
         }
 
+        /// 1.15.7：切换天气场景（不重载页面，直接调 JS）
+        func setWeather(_ code: String) {
+            lastWeather = code
+            guard let webView else { return }
+            webView.evaluateJavaScript("window.Car3D && window.Car3D.setWeather('\(code)')",
+                                       completionHandler: nil)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             self.webView = webView
-            // 页面加载完成后补发一次车况
+            // 页面加载完成后补发一次车况 + 天气
             guard let json = try? JSONSerialization.data(withJSONObject: lastState, options: []),
                   let js = String(data: json, encoding: .utf8), !lastState.isEmpty else { return }
             webView.evaluateJavaScript("window.Car3D && window.Car3D.sync(\(js))", completionHandler: nil)
+            webView.evaluateJavaScript("window.Car3D && window.Car3D.setWeather('\(lastWeather)')",
+                                       completionHandler: nil)
         }
     }
 
@@ -60,6 +73,7 @@ struct CloudCar3DView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        context.coordinator.lastWeather = weather
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
@@ -79,9 +93,15 @@ struct CloudCar3DView: UIViewRepresentable {
         if !state.isEmpty {
             context.coordinator.sync(state)
         }
+        // 1.15.7：天气变化时实时切换场景（不重载车模页面）
+        if context.coordinator.lastWeather != weather {
+            context.coordinator.setWeather(weather)
+        }
     }
 
     private var urlString: String {
+        // weather 不放 URL：天气变化走 JS setWeather 实时切换，避免重载页面重新下载 glb。
+        // 首屏天气由 Coordinator.didFinish 里补发 setWeather(lastWeather) 保证。
         Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)&v=\(Self.assetVer)"
     }
 

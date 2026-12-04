@@ -65,6 +65,8 @@ struct DashboardView: View {
     @State private var queryingStatus = false
     /// 1.13.1：控车页滚动状态，驱动 3D 车模滚动时暂停渲染，根治掉帧
     @StateObject private var scrollMonitor = ScrollActivityMonitor()
+    /// 1.15.7：手机实时天气（定位 + Open-Meteo），驱动车模太阳/乌云/雨/雪场景
+    @StateObject private var weatherService = WeatherService()
 
     private var settings: AppSettings { SharedStore.loadSettings() }
 
@@ -156,10 +158,14 @@ struct DashboardView: View {
                     .padding(.top, 0)
                 }
             .scrollMonitor(scrollMonitor)
+            // 1.15.7：把手机实时天气注入到车模舞台（云端 three.js 渲染太阳/乌云/雨/雪）
+            .environment(\.carWeather, weatherService.kind?.rawValue ?? "clear")
             .refreshable {
                 await appState.refreshStatus()
             }
             .task {
+                // 1.15.7：进入控车页时请求定位并获取实时天气（上下文驱动，不在启动弹权限）
+                weatherService.refresh()
                 if viewModel.acMode == .new {
                     await viewModel.loadACRemainingDays()
                 }
@@ -317,38 +323,47 @@ struct DashboardView: View {
 
     private func carStage(status: CarStatus) -> some View {
         VStack(spacing: 0) {
-            // 车模 ↔ 座舱 hero 转场：点「座舱」胶囊，3D 相机切入车模自带的
-            // GLB 内饰几何（座椅/仪表台/方向盘/顶棚）做真实车内空调视角，
-            // 画面同时等比放大；点「车辆」相机退回车外并复原大小。
-            CockpitStage(
-                currentTemp: status.acTempC,
-                onOpenAC: { _ in viewModel.execute(.openAir) },   // 统一弹居中三通道控制台
-                onCloseAC: { viewModel.execute(.closeAir) }
-            ) { isCockpit in
-                carModelContent(status: status, isCockpit: isCockpit)
-            }
+            // 1.15.7：按用户要求去掉「车辆/座舱」切换胶囊与座舱内部视角，
+            // 车模区只保留车外展示（原 CockpitStage 包装整体移除）。
+            carModelContent(status: status, isCockpit: false)
 
-            // 车况状态徽章（网页版 carStateTags）：正常=绿色「车辆正常」，异常时跟随实时状态
-            let badge = status.stateFlags.statusBadge
+            // 车况状态徽章（网页版 carStateTags）：1.15.7 改为多条横向排布，
+            // 有异常时把所有状态（车门未锁/车窗未关/天窗未关/已启动）并排显示，全部正常才显示绿色胶囊。
+            let flags = status.stateFlags.flags
             HStack(spacing: 6) {
-                Circle()
-                    .fill(flagColor(key: badge.key))
-                    .frame(width: 7, height: 7)
-                Text(badge.text)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(flagColor(key: badge.key))
+                if flags.isEmpty {
+                    statusPill(text: "车辆正常", key: "ok")
+                } else {
+                    ForEach(flags, id: \.text) { flag in
+                        statusPill(text: flag.text, key: flag.key)
+                    }
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(flagColor(key: badge.key).opacity(0.09))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().strokeBorder(flagColor(key: badge.key).opacity(0.28), lineWidth: 1)
-            )
             .padding(.top, 10)
-            .accessibilityLabel("车辆状态：\(badge.text)")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("车辆状态：" + (flags.isEmpty ? "车辆正常" : flags.map { $0.text }.joined(separator: "、")))
         }
         .padding(.top, 4)
+    }
+
+    /// 单个状态胶囊（横向排布、颜色随状态）
+    private func statusPill(text: String, key: String) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(flagColor(key: key))
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(flagColor(key: key))
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(flagColor(key: key).opacity(0.09))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule().strokeBorder(flagColor(key: key).opacity(0.28), lineWidth: 1)
+        )
     }
 
     /// 车模 + 椭圆阴影。

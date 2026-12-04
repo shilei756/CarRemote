@@ -181,6 +181,19 @@ extension EnvironmentValues {
     }
 }
 
+// MARK: 车模天气场景（1.15.7：手机实时天气 → 云端车模太阳/乌云/雨/雪）
+private struct CarWeatherKey: EnvironmentKey {
+    static let defaultValue: String = "clear"
+}
+
+extension EnvironmentValues {
+    /// 车模天气 code：clear/cloudy/overcast/rain/snow，注入到云端 three.js 页
+    var carWeather: String {
+        get { self[CarWeatherKey.self] }
+        set { self[CarWeatherKey.self] = newValue }
+    }
+}
+
 // MARK: 工具栏位置
 
 /// iOS 15 兼容的工具栏位置：iOS 17+ 用 topBar*，iOS 15/16 用
