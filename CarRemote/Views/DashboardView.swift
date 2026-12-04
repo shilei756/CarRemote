@@ -199,8 +199,16 @@ struct DashboardView: View {
             }
             .background {
                 // 背景层独立铺满全屏，不进入 ZStack 布局计算，内容严格遵守系统安全区
-                WebConsoleBackground()
-                    .ignoresSafeArea()
+                ZStack(alignment: .top) {
+                    WebConsoleBackground()
+                    // 1.16.0：原生全屏天气天空层——云/太阳/雨雪/雾画在主页上方，
+                    // 与车模 WebView 完全解耦（进页面即渲染，不等 glb，加载时不糊满屏）。
+                    // 只覆盖屏幕上方 340pt（车牌 + 车模区域），内容层在其上正常显示。
+                    WeatherSkyView(weather: weatherService.kind?.rawValue ?? "clear")
+                        .frame(height: 340)
+                        .allowsHitTesting(false)
+                }
+                .ignoresSafeArea()
             }
             .navigationBarHidden(true)
             // 「查询车况」即时反馈条：位于安全区下方，绝不与状态栏重叠
