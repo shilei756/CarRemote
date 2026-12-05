@@ -375,7 +375,8 @@ struct TrackReplayView: View {
         )
     }
 
-    /// CLGeocoder 把中文地址转成 GCJ-02 附近的坐标（系统定位无需 Key）。
+    /// CLGeocoder 返回苹果标准 WGS-84 坐标，高德地图用 GCJ-02（火星坐标）。
+    /// 直接把 WGS-84 画到高德上会偏移几百米——这里做标准转换后再返回。
     private static func geocode(_ address: String) async -> TrackPoint? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "--" else { return nil }
@@ -390,12 +391,49 @@ struct TrackReplayView: View {
             CLGeocoder().geocodeAddressString(clean) { marks, _ in
                 if let coord = marks?.first?.location?.coordinate,
                    coord.latitude.isFinite, coord.longitude.isFinite {
-                    cont.resume(returning: TrackPoint(latitude: coord.latitude, longitude: coord.longitude))
+                    let gcj = Self.wgs84ToGCJ02(lat: coord.latitude, lon: coord.longitude)
+                    cont.resume(returning: TrackPoint(latitude: gcj.lat, longitude: gcj.lon))
                 } else {
                     cont.resume(returning: nil)
                 }
             }
         }
+    }
+
+    /// 标准 WGS-84 → GCJ-02 转换（国内偏移修正），让系统地理编码结果对齐高德底图。
+    private static func wgs84ToGCJ02(lat: Double, lon: Double) -> (lat: Double, lon: Double) {
+        let a = 6378245.0                       // 克拉索夫斯基椭球长半轴
+        let ee = 0.00669342162296594323         // 偏心率平方
+        if outOfChina(lat: lat, lon: lon) { return (lat, lon) }
+        var dLat = transformLat(x: lon - 105.0, y: lat - 35.0)
+        var dLon = transformLon(x: lon - 105.0, y: lat - 35.0)
+        let radLat = lat / 180.0 * Double.pi
+        var magic = sin(radLat)
+        magic = 1 - ee * magic * magic
+        let sqrtMagic = sqrt(magic)
+        dLat = dLat * 180.0 / ((a * (1 - ee)) / (magic * sqrtMagic) * Double.pi)
+        dLon = dLon * 180.0 / (a / sqrtMagic * cos(radLat) * Double.pi)
+        return (lat + dLat, lon + dLon)
+    }
+
+    private static func outOfChina(lat: Double, lon: Double) -> Bool {
+        lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
+    }
+
+    private static func transformLat(x: Double, y: Double) -> Double {
+        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * Double.pi) + 20.0 * sin(2.0 * x * Double.pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(y * Double.pi) + 40.0 * sin(y / 3.0 * Double.pi)) * 2.0 / 3.0
+        ret += (160.0 * sin(y / 12.0 * Double.pi) + 320 * sin(y * Double.pi / 30.0)) * 2.0 / 3.0
+        return ret
+    }
+
+    private static func transformLon(x: Double, y: Double) -> Double {
+        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * sqrt(abs(x))
+        ret += (20.0 * sin(6.0 * x * Double.pi) + 20.0 * sin(2.0 * x * Double.pi)) * 2.0 / 3.0
+        ret += (20.0 * sin(x * Double.pi) + 40.0 * sin(x / 3.0 * Double.pi)) * 2.0 / 3.0
+        ret += (150.0 * sin(x / 12.0 * Double.pi) + 300.0 * sin(x / 30.0 * Double.pi)) * 2.0 / 3.0
+        return ret
     }
 
     private var replayControls: some View {
