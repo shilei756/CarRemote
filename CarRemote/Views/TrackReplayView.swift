@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import CoreLocation
+import UIKit
 import CarCore
 
 // =============================================================
@@ -150,6 +151,9 @@ struct TrackReplayView: View {
     @State private var effectiveRecord: TripRecord?
     @State private var isResolving = true
     @State private var trackSource = "正在获取行车轨迹…"
+    @State private var showDiagnostics = false
+    @State private var diagnosticText = "准备诊断…"
+    @State private var isDiagnosing = false
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     private var hasTrack: Bool { (effectiveRecord?.points.filter { $0.isValid }.count ?? 0) >= 2 }
@@ -183,8 +187,21 @@ struct TrackReplayView: View {
             .inlineTitle("轨迹回放 · 高德")
             .toolbar {
                 ToolbarItem(placement: CompatToolbarPlacement.topTrailing) {
-                    Button("完成") { dismiss() }.foregroundStyle(WebTheme.blue)
+                    HStack(spacing: 12) {
+                        Button {
+                            showDiagnostics = true
+                            runDiagnostics()
+                        } label: {
+                            Image(systemName: "wrench.and.screwdriver")
+                                .foregroundStyle(WebTheme.muted)
+                        }
+                        .accessibilityLabel("诊断轨迹接口")
+                        Button("完成") { dismiss() }.foregroundStyle(WebTheme.blue)
+                    }
                 }
+            }
+            .sheet(isPresented: $showDiagnostics) {
+                diagnosticsSheet
             }
             .onReceive(timer) { _ in
                 guard isPlaying, hasTrack else { return }
@@ -272,6 +289,77 @@ struct TrackReplayView: View {
                 } else {
                     self.isPlaying = false
                 }
+            }
+        }
+    }
+
+    // MARK: - 诊断：把官方接口真实返回显示出来，便于一次定位
+
+    private var diagnosticsSheet: some View {
+        NavStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("轨迹接口诊断")
+                        .font(.system(size: 17, weight: .bold))
+                    Text("下面是对官方行车轨迹接口的真实请求结果。请截图发给我，我据此确定该用哪个 token 和参数。")
+                        .font(.system(size: 12)).foregroundStyle(WebTheme.muted)
+                    if isDiagnosing {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(WebTheme.blue)
+                            Text("正在逐个请求官方接口…").font(.system(size: 12)).foregroundStyle(WebTheme.muted)
+                        }
+                    }
+                    Text(diagnosticText)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(WebTheme.txt)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(WebTheme.card2, in: RoundedRectangle(cornerRadius: 10))
+
+                    Button {
+                        UIPasteboard.general.string = diagnosticText
+                    } label: {
+                        Label("复制诊断内容", systemImage: "doc.on.doc")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .buttonStyle(.borderedProminent).tint(WebTheme.blue)
+                }
+                .padding(16)
+            }
+            .inlineTitle("轨迹接口诊断")
+            .toolbar {
+                ToolbarItem(placement: CompatToolbarPlacement.topTrailing) {
+                    Button("关闭") { showDiagnostics = false }.foregroundStyle(WebTheme.blue)
+                }
+            }
+        }
+    }
+
+    private func runDiagnostics() {
+        guard !isDiagnosing else { return }
+        isDiagnosing = true
+        diagnosticText = "正在诊断，请稍候…"
+        Task {
+            guard let credentials = appState.credentials else {
+                let text = "诊断失败：未获取到登录凭证"
+                await MainActor.run { self.diagnosticText = text; self.isDiagnosing = false }
+                return
+            }
+            let carId = SharedStore.loadCachedCarId(for: credentials.phone) ?? ""
+            var token = credentials.accessToken ?? ""
+            if let refreshed = try? await AuthService.validAccessToken(for: credentials) {
+                token = refreshed.token
+            }
+            let s = String(record.startTime.prefix(10))
+            let e = String(record.endTime.prefix(10))
+            let result = await HistoryService.diagnoseTrackAPI(
+                drivingHistoryId: record.drivingHistoryId,
+                accessToken: token, carId: carId,
+                startDate: s.isEmpty ? nil : s, endDate: e.isEmpty ? nil : e)
+            await MainActor.run {
+                self.diagnosticText = result.report
+                self.isDiagnosing = false
             }
         }
     }

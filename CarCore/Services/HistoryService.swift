@@ -279,6 +279,117 @@ public enum HistoryService {
         return best
     }
 
+    // MARK: - 轨迹接口诊断（一次定位官方接口到底返回什么）
+
+    /// 单个接口的诊断结果
+    public struct TrackDiagnosticEntry: Sendable {
+        public let label: String
+        public let status: Int
+        public let raw: String
+        public let pointCount: Int
+        public let error: String?
+        public init(label: String, status: Int, raw: String, pointCount: Int, error: String?) {
+            self.label = label; self.status = status; self.raw = raw
+            self.pointCount = pointCount; self.error = error
+        }
+    }
+
+    /// 完整诊断报告（可直接复制文本反馈）
+    public struct TrackDiagnostic: Sendable {
+        public let tokenPrefix: String
+        public let tokenLen: Int
+        public let carId: String
+        public let tripId: String
+        public let entries: [TrackDiagnosticEntry]
+        public var report: String {
+            var lines: [String] = []
+            lines.append("=== 行车轨迹接口诊断 ===")
+            lines.append("token: \(tokenPrefix)… (长度\(tokenLen))")
+            lines.append("carId: \(carId)")
+            lines.append("行程ID: \(tripId)")
+            lines.append("")
+            for e in entries {
+                lines.append("【\(e.label)】HTTP \(e.status) · 解析出\(e.pointCount)点")
+                if let err = e.error, !err.isEmpty { lines.append("  错误: \(err)") }
+                if !e.raw.isEmpty { lines.append("  返回: \(e.raw)") }
+                lines.append("")
+            }
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    /// 逐个请求候选接口/参数组合，把每次的原始响应记录下来，用于定位官方接口真实行为。
+    /// 用你 App 当前的 token 和 carId，因此反映的是真实现网状态。
+    public static func diagnoseTrackAPI(
+        drivingHistoryId: String,
+        accessToken: String,
+        carId: String,
+        startDate: String? = nil,
+        endDate: String? = nil
+    ) async -> TrackDiagnostic {
+        let tokenPrefix = String(accessToken.prefix(8))
+        let tokenLen = accessToken.count
+        var entries: [TrackDiagnosticEntry] = []
+
+        let targets: [(host: String, path: String, method: String)] = [
+            ("https://incallapi.changan.com.cn", "/appserver/api/cardata/historyTrackDetail", "POST"),
+            ("https://m.iov.changan.com.cn", "/appserver/api/cardata/historyTrackDetail", "POST"),
+            ("https://incallapi.changan.com.cn", "/appserver/api/cardata/historyTrackByDate", "POST"),
+            ("https://m.iov.changan.com.cn", "/appserver/api/cardata/historyTrackByDate", "POST"),
+            ("https://m.iov.changan.com.cn", "/appserver/api/cardata/historyTrackDetail", "GET")
+        ]
+
+        for target in targets {
+            guard var comps = URLComponents(string: target.host + target.path) else { continue }
+            var items: [URLQueryItem] = [
+                URLQueryItem(name: "token", value: accessToken),
+                URLQueryItem(name: "access_token", value: accessToken),
+                URLQueryItem(name: "carId", value: carId),
+                URLQueryItem(name: "mapType", value: "GCJ02"),
+                URLQueryItem(name: "isNev", value: "0"),
+                URLQueryItem(name: "toast", value: "false"),
+                URLQueryItem(name: "ErrorAutoProjectile", value: "false")
+            ]
+            for key in ["drivingHistoryId", "historyId", "routeId", "trackId", "id", "pathId"] {
+                items.append(URLQueryItem(name: key, value: drivingHistoryId))
+            }
+            if target.path.contains("ByDate"), let s = startDate, let e = endDate {
+                items += [
+                    URLQueryItem(name: "startDate", value: s), URLQueryItem(name: "endDate", value: e),
+                    URLQueryItem(name: "startTime", value: s), URLQueryItem(name: "endTime", value: e),
+                    URLQueryItem(name: "date", value: s)
+                ]
+            }
+            comps.queryItems = items
+            guard let url = comps.url else { continue }
+            let hostTag = target.host.contains("incallapi") ? "incallapi" : "m.iov"
+            let pathTag = target.path.split(separator: "/").last.map(String.init) ?? "track"
+            let label = "\(hostTag)/\(pathTag)/\(target.method)"
+
+            var req = URLRequest(url: url)
+            req.httpMethod = target.method
+            req.timeoutInterval = 12
+            APIClient.changanHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+                let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+                let pts = Self.extractOfficialPoints(parsed)
+                entries.append(TrackDiagnosticEntry(
+                    label: label, status: status,
+                    raw: String(text.prefix(1500)), pointCount: pts.count, error: nil))
+            } catch {
+                entries.append(TrackDiagnosticEntry(
+                    label: label, status: 0, raw: "", pointCount: 0,
+                    error: error.localizedDescription))
+            }
+        }
+        return TrackDiagnostic(
+            tokenPrefix: tokenPrefix, tokenLen: tokenLen,
+            carId: carId, tripId: drivingHistoryId, entries: entries)
+    }
+
     /// 从官方轨迹接口的各种返回结构里提取坐标点。
     public static func extractOfficialPoints(_ object: Any?) -> [TrackPoint] {
         guard let object else { return [] }
