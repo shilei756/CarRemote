@@ -54,14 +54,24 @@ private struct AmapTrackMapView: UIViewRepresentable {
         coordinator.ready = false
     }
 
+    /// 从 bundle 读资源：兼容 XcodeGen 把 Resources 内容打进 "TrackMap/" 子目录或直接放根目录
+    private static func bundleText(_ name: String, _ ext: String) -> String {
+        let candidates = [
+            Bundle.main.path(forResource: name, ofType: ext, inDirectory: "TrackMap"),
+            Bundle.main.path(forResource: name, ofType: ext),
+            Bundle.main.path(forResource: "TrackMap/\(name)", ofType: ext)
+        ]
+        for path in candidates.compactMap({ $0 }) {
+            if let s = try? String(contentsOfFile: path, encoding: .utf8) { return s }
+        }
+        return ""
+    }
+
     private static func buildHTML() -> String {
-        var html = (try? String(contentsOfFile: Bundle.main.path(forResource: "track_map", ofType: "html",
-                                                                  inDirectory: "TrackMap") ?? "", encoding: .utf8))
-                   ?? Self.fallbackHTML
-        let js = (try? String(contentsOfFile: Bundle.main.path(forResource: "leaflet", ofType: "js",
-                                                              inDirectory: "TrackMap") ?? "", encoding: .utf8)) ?? ""
-        let css = (try? String(contentsOfFile: Bundle.main.path(forResource: "leaflet", ofType: "css",
-                                                               inDirectory: "TrackMap") ?? "", encoding: .utf8)) ?? ""
+        var html = bundleText("track_map", "html")
+        if html.isEmpty { return fallbackHTML }
+        let js = bundleText("leaflet", "js")
+        let css = bundleText("leaflet", "css")
         html = html.replacingOccurrences(of: "/*__LEAFLET_JS__*/", with: js)
         html = html.replacingOccurrences(of: "/*__LEAFLET_CSS__*/", with: css)
         return html
