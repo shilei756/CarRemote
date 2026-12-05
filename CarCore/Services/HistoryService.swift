@@ -211,6 +211,110 @@ public enum HistoryService {
         }
     }
 
+    // MARK: - 官方行车轨迹接口（绕过官方 App 屏蔽的入口）
+
+    /// 1.17.2：用 drivingHistoryId 调官方「行车轨迹详情」接口拿真实经纬度点。
+    ///
+    /// 来源：智慧云控/引力域官方 App 内置 H5（`getDetailPoints`）：
+    ///   POST /appserver/api/cardata/historyTrackDetail  注释"根据路径ID拉取路径的坐标点"
+    /// 官方 App 把该入口屏蔽了，但接口仍在。iOS 原生无 CORS，直接调官方域名即可。
+    /// 路径ID参数名各版本不同（historyId / routeId / drivingHistoryId / trackId / id），
+    /// 这里一次性全带上，服务端只认它需要的那个，其余忽略。
+    public static func fetchOfficialTrackPoints(
+        drivingHistoryId: String,
+        accessToken: String,
+        carId: String,
+        startDate: String? = nil,
+        endDate: String? = nil
+    ) async throws -> [TrackPoint] {
+        guard !drivingHistoryId.isEmpty, !carId.isEmpty else { return [] }
+        // 官方 app 只在「非 gps-」的真实行程上才有轨迹详情
+        if drivingHistoryId.hasPrefix("gps-") { return [] }
+
+        // 多接口容错：详情接口（按路径ID）优先，其次按日期的两个接口
+        var endpoints = [
+            "https://incallapi.changan.com.cn/appserver/api/cardata/historyTrackDetail",
+            "https://m.iov.changan.com.cn/appserver/api/cardata/historyTrackDetail"
+        ]
+        if let s = startDate, let e = endDate, !s.isEmpty, !e.isEmpty {
+            endpoints += [
+                "https://incallapi.changan.com.cn/appserver/api/cardata/historyTrackByDate",
+                "https://m.iov.changan.com.cn/appserver/api/cardata/historyTrackByDate"
+            ]
+        }
+
+        var best: [TrackPoint] = []
+        for endpoint in endpoints {
+            guard var comps = URLComponents(string: endpoint) else { continue }
+            var items: [URLQueryItem] = [
+                URLQueryItem(name: "token", value: accessToken),
+                URLQueryItem(name: "carId", value: carId),
+                URLQueryItem(name: "isNev", value: "0"),
+                URLQueryItem(name: "toast", value: "false"),
+                URLQueryItem(name: "ErrorAutoProjectile", value: "false")
+            ]
+            // 详情接口：把路径ID塞进所有可能的参数名
+            for key in ["drivingHistoryId", "historyId", "routeId", "trackId", "id", "pathId", "detailId"] {
+                items.append(URLQueryItem(name: key, value: drivingHistoryId))
+            }
+            // 按日期接口额外带日期参数
+            if let s = startDate, let e = endDate {
+                items += [
+                    URLQueryItem(name: "startDate", value: s),
+                    URLQueryItem(name: "endDate", value: e),
+                    URLQueryItem(name: "startTime", value: s),
+                    URLQueryItem(name: "endTime", value: e),
+                    URLQueryItem(name: "date", value: s)
+                ]
+            }
+            comps.queryItems = items
+            guard let url = comps.url else { continue }
+            do {
+                let object = try await APIClient.request(url, method: "POST", headers: APIClient.changanHeaders)
+                let pts = Self.extractOfficialPoints(object)
+                if pts.count > best.count { best = pts }
+                if best.count >= 2 { break } // 拿到足够点就不再试下一个接口
+            } catch { continue }
+        }
+        return best
+    }
+
+    /// 从官方轨迹接口的各种返回结构里提取坐标点。
+    public static func extractOfficialPoints(_ object: Any?) -> [TrackPoint] {
+        guard let object else { return [] }
+        // 先定位 data 容器
+        var data: Any? = object
+        if let dict = object as? [String: Any] {
+            if let d = dict["data"] { data = d }
+            // 注意：不因 code 提前返回——各版本成功码不一（0/200/1000/字符串），
+            // 直接尝试解析 data，解析不到点自然返回空，更鲁棒。
+        }
+        // data 里可能有 points / pointList / trackList / list / gpsList 等
+        var best: [TrackPoint] = []
+        if let dict = data as? [String: Any] {
+            for key in ["points", "pointList", "trackList", "trackPoints", "gpsList", "list", "data", "path", "locationList", "coords"] {
+                if let v = dict[key] {
+                    let pts = Self.parsePoints(v)
+                    if pts.count > best.count { best = pts }
+                }
+            }
+            // 扫描所有值找数组
+            if best.isEmpty {
+                for (_, v) in dict where v is [Any] || v is [[String: Any]] {
+                    let pts = Self.parsePoints(v)
+                    if pts.count > best.count { best = pts }
+                }
+            }
+            // 单个嵌套
+            if best.isEmpty {
+                best = Self.parseTrack(from: dict)
+            }
+        } else if let arr = data as? [Any] {
+            best = Self.parsePoints(arr)
+        }
+        return best
+    }
+
     // MARK: - 轨迹点解析（车联网 points 字段，兼容多种版本/结构）
 
     /// 1.17.1：全字段扫描找轨迹点。官方 App 逆向显示字段有 points / gpsTime / timeMs，
@@ -271,8 +375,16 @@ public enum HistoryService {
             if dicts.isEmpty {
                 var pts: [TrackPoint] = []
                 for el in arr {
-                    guard let s = el as? String else { continue }
-                    pts.append(contentsOf: parsePairString(s))
+                    if let s = el as? String {
+                        pts.append(contentsOf: parsePairString(s))
+                    } else if let pair = el as? [Double], pair.count >= 2 {
+                        // 元素本身是 [lat, lon]（或 [lon, lat]）
+                        let p = TrackPoint(latitude: pair[0], longitude: pair[1])
+                        if p.isValid { pts.append(p) }
+                    } else if let pair = el as? [NSNumber], pair.count >= 2 {
+                        let p = TrackPoint(latitude: pair[0].doubleValue, longitude: pair[1].doubleValue)
+                        if p.isValid { pts.append(p) }
+                    }
                 }
                 if !pts.isEmpty { return pts }
             }

@@ -141,13 +141,15 @@ private struct AmapTrackMapView: UIViewRepresentable {
 struct TrackReplayView: View {
     let record: TripRecord
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appState: AppState
 
     @State private var progress: Double = 0
     @State private var isPlaying = false
     @State private var speed: Double = 1.0
-    /// 1.17.1：解析后的行程（无逐点轨迹时用起/终点坐标补一条两点线）
+    /// 1.17.2：优先用官方行车轨迹接口（drivingHistoryId → 真实 points）拉到的轨迹
     @State private var effectiveRecord: TripRecord?
-    @State private var isResolving = false
+    @State private var isResolving = true
+    @State private var trackSource = "正在获取行车轨迹…"
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     private var hasTrack: Bool { (effectiveRecord?.points.filter { $0.isValid }.count ?? 0) >= 2 }
@@ -159,7 +161,7 @@ struct TrackReplayView: View {
                 if isResolving {
                     VStack(spacing: 12) {
                         ProgressView().tint(WebTheme.blue)
-                        Text("正在定位起终点…").font(.system(size: 13)).foregroundStyle(WebTheme.muted)
+                        Text(trackSource).font(.system(size: 13)).foregroundStyle(WebTheme.muted)
                     }
                 } else if let resolved = effectiveRecord, resolved.points.filter({ $0.isValid }).count >= 2 {
                     VStack(spacing: 0) {
@@ -201,55 +203,88 @@ struct TrackReplayView: View {
         }
     }
 
-    /// 1.17.1：优先用车联网逐点轨迹；没有则用起终点坐标连两点线；
-    /// 连坐标都没有则用 CLGeocoder 按地址定位（系统级，无需 Key）。
+    /// 1.17.2：优先调官方行车轨迹接口（drivingHistoryId → 真实 points），
+    /// 失败再用 record 自带点；仍无则起终点坐标连线；最后用 CLGeocoder 按地址定位。
     private func prepare() {
-        var pts = record.points.filter { $0.isValid }
-        var start = record.startCoordinate
-        var end = record.endCoordinate
-
-        if pts.count >= 2 {
-            effectiveRecord = TripRecord(
-                drivingHistoryId: record.drivingHistoryId,
-                startTime: record.startTime, endTime: record.endTime,
-                startAddress: record.startAddress, endAddress: record.endAddress,
-                mileage: record.mileage, spendTime: record.spendTime, avgSpeed: record.avgSpeed, oil: record.oil,
-                points: pts, startCoordinate: start ?? pts.first, endCoordinate: end ?? pts.last
-            )
-            return
-        }
-
-        // 起终点坐标缺失 → 地理编码补
         isResolving = true
+        trackSource = "正在获取行车轨迹…"
         Task {
-            var s = start
-            var e = end
-            if s == nil { s = await Self.geocode(record.startAddress) }
-            if e == nil { e = await Self.geocode(record.endAddress) }
-            let resolvedS = s
-            let resolvedE = e
-            let finalPts: [TrackPoint] = {
-                if pts.count >= 2 { return pts }
-                var arr = pts
-                if let p = resolvedS { arr.append(p) }
-                if let p = resolvedE, p != resolvedS { arr.append(p) }
-                return arr
-            }()
+            // 1) 官方行车轨迹详情接口（绕过官方 App 屏蔽的入口）
+            var official: [TrackPoint] = []
+            if let credentials = appState.credentials,
+               !record.drivingHistoryId.isEmpty,
+               !record.drivingHistoryId.hasPrefix("gps-") {
+                let carId = SharedStore.loadCachedCarId(for: credentials.phone) ?? ""
+                if !carId.isEmpty {
+                    var token = credentials.accessToken ?? ""
+                    if let refreshed = try? await AuthService.validAccessToken(for: credentials) {
+                        token = refreshed.token
+                    }
+                    if !token.isEmpty {
+                        let s = String(record.startTime.prefix(10))
+                        let e = String(record.endTime.prefix(10))
+                        official = (try? await HistoryService.fetchOfficialTrackPoints(
+                            drivingHistoryId: record.drivingHistoryId,
+                            accessToken: token, carId: carId,
+                            startDate: s.isEmpty ? nil : s, endDate: e.isEmpty ? nil : e
+                        )) ?? []
+                    }
+                }
+            }
+
+            // 2) 合并来源：官方点 > record 自带点
+            var pts = official.filter { $0.isValid }
+            if pts.count < 2 {
+                pts = record.points.filter { $0.isValid }
+            }
+
+            // 3) 起终点坐标：接口给的，或轨迹首尾
+            var start = record.startCoordinate
+            var end = record.endCoordinate
+
+            if pts.count >= 2 {
+                await MainActor.run {
+                    self.isResolving = false
+                    self.effectiveRecord = Self.makeRecord(record, points: pts,
+                                                            start: start ?? pts.first, end: end ?? pts.last)
+                    self.progress = 0
+                    self.isPlaying = true
+                }
+                return
+            }
+
+            // 4) 起终点坐标缺失 → 地理编码补（系统级，无需 Key）
+            trackSource = "正在定位起终点…"
+            if start == nil { start = await Self.geocode(record.startAddress) }
+            if end == nil { end = await Self.geocode(record.endAddress) }
+            let resolvedS = start
+            let resolvedE = end
+            var finalPts = pts
+            if let p = resolvedS { finalPts.append(p) }
+            if let p = resolvedE, p != resolvedS { finalPts.append(p) }
+            let result = finalPts
             await MainActor.run {
                 self.isResolving = false
-                if finalPts.count >= 2 {
-                    self.effectiveRecord = TripRecord(
-                        drivingHistoryId: record.drivingHistoryId,
-                        startTime: record.startTime, endTime: record.endTime,
-                        startAddress: record.startAddress, endAddress: record.endAddress,
-                        mileage: record.mileage, spendTime: record.spendTime, avgSpeed: record.avgSpeed, oil: record.oil,
-                        points: finalPts, startCoordinate: resolvedS, endCoordinate: resolvedE
-                    )
+                if result.count >= 2 {
+                    self.effectiveRecord = Self.makeRecord(record, points: result, start: resolvedS, end: resolvedE)
+                    self.progress = 0
+                    self.isPlaying = true
                 } else {
                     self.isPlaying = false
                 }
             }
         }
+    }
+
+    private static func makeRecord(_ base: TripRecord, points: [TrackPoint],
+                                   start: TrackPoint?, end: TrackPoint?) -> TripRecord {
+        TripRecord(
+            drivingHistoryId: base.drivingHistoryId,
+            startTime: base.startTime, endTime: base.endTime,
+            startAddress: base.startAddress, endAddress: base.endAddress,
+            mileage: base.mileage, spendTime: base.spendTime, avgSpeed: base.avgSpeed, oil: base.oil,
+            points: points, startCoordinate: start, endCoordinate: end
+        )
     }
 
     /// CLGeocoder 把中文地址转成 GCJ-02 附近的坐标（系统定位无需 Key）。
@@ -295,9 +330,11 @@ struct TrackReplayView: View {
                 }
                 .accessibilityLabel(isPlaying ? "暂停回放" : "播放回放")
 
-                Slider(value: $progress, in: 0...1)
-                    .tint(WebTheme.blue)
-                    .onChange(of: progress) { _ in isPlaying = false }
+                // 1.17.2：只在「用户手动拖动」时暂停；timer 自动推进 progress 不再误触暂停
+                Slider(value: $progress, in: 0...1, onEditingChanged: { editing in
+                    if editing { isPlaying = false }
+                })
+                .tint(WebTheme.blue)
 
                 Button {
                     speed = speed == 1 ? 2 : (speed == 2 ? 4 : 1)
