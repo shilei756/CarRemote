@@ -799,6 +799,8 @@ public enum SharedStore {
         static let customWallpaper = "carremote.customWallpaper"
         static let vehicleAlertSince = "carremote.vehicleAlertSince"
         static let vehicleAlertReasons = "carremote.vehicleAlertReasons"
+        /// 1.17.0：手机 GPS 兜底轨迹（车联网无 points 时使用）
+        static let gpsTracks = "carremote.gpsTracks"
         /// 1.10.0 小组件防误触开关（独立轻量键，供小组件在免签环境也能读到）
         static let widgetGuard = "carremote.widgetGuardEnabled"
     }
@@ -1340,6 +1342,51 @@ public enum SharedStore {
             if let arr = d.stringArray(forKey: Key.vehicleAlertReasons) { return arr }
         }
         return []
+    }
+
+    // MARK: 1.17.0 手机 GPS 兜底轨迹
+
+    /// 一次手机 GPS 记录行程（点火→熄火，或手动开始→结束）
+    public struct GpsTrack: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { startTime }
+        public let startTime: String
+        public let endTime: String
+        public let startAddress: String
+        public let endAddress: String
+        public let points: [TrackPoint]
+        public let mileageKm: Double?
+        public init(startTime: String, endTime: String, startAddress: String, endAddress: String,
+                    points: [TrackPoint], mileageKm: Double?) {
+            self.startTime = startTime
+            self.endTime = endTime
+            self.startAddress = startAddress
+            self.endAddress = endAddress
+            self.points = points
+            self.mileageKm = mileageKm
+        }
+    }
+
+    public static func loadGpsTracks() -> [GpsTrack] {
+        for d in allDefaults {
+            if let data = d.data(forKey: Key.gpsTracks),
+               let arr = try? JSONDecoder().decode([GpsTrack].self, from: data) {
+                return arr
+            }
+        }
+        return []
+    }
+
+    public static func saveGpsTracks(_ tracks: [GpsTrack]) {
+        guard let data = try? JSONEncoder().encode(tracks) else { return }
+        allDefaults.forEach { $0.set(data, forKey: Key.gpsTracks) }
+    }
+
+    public static func appendGpsTrack(_ track: GpsTrack) {
+        var all = loadGpsTracks()
+        all.append(track)
+        // 只保留最近 30 条，避免无限增长
+        if all.count > 30 { all = Array(all.suffix(30)) }
+        saveGpsTracks(all)
     }
 
 }

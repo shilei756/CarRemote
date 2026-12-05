@@ -417,6 +417,8 @@ struct TripHistorySheet: View {
     @State private var records: [TripRecord] = []
     @State private var isLoading = true
     @State private var errorText: String?
+    /// 1.17.0：当前要回放的行程
+    @State private var replayRecord: TripRecord?
 
     var body: some View {
         NavStack {
@@ -471,6 +473,28 @@ struct TripHistorySheet: View {
                                                 tripStat(title: "均速", value: record.avgSpeed.map { CarStatus.format($0) + " km/h" } ?? "--")
                                                 tripStat(title: "油耗", value: record.oil.map { CarStatus.format($0) + " L" } ?? "--")
                                             }
+                                            // 1.17.0：有轨迹点才能回放
+                                            if record.hasTrack {
+                                                Button {
+                                                    replayRecord = record
+                                                } label: {
+                                                    HStack(spacing: 5) {
+                                                        Image(systemName: "map.fill")
+                                                        Text("查看轨迹")
+                                                        Spacer()
+                                                        Text("\(record.points.count) 个点")
+                                                            .font(.system(size: 10))
+                                                            .foregroundStyle(WebTheme.faint)
+                                                        Image(systemName: "chevron.right")
+                                                            .font(.system(size: 10))
+                                                    }
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .foregroundStyle(WebTheme.blue)
+                                                    .padding(.top, 6)
+                                                }
+                                                .accessibilityLabel("查看行程轨迹回放")
+                                                Divider().background(WebTheme.border)
+                                            }
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     }
@@ -488,6 +512,9 @@ struct TripHistorySheet: View {
                 }
             }
             .task { await load() }
+            .sheet(item: $replayRecord) { rec in
+                TrackReplayView(record: rec)
+            }
         }
     }
 
@@ -516,7 +543,28 @@ struct TripHistorySheet: View {
             SharedStore.saveCredentials(updated)
             let cars = try await CarService.fetchCars(accessToken: token)
             guard let car = cars.first else { throw APIError.server("未获取到车辆信息") }
-            records = try await HistoryService.trips(carId: car.carId, accessToken: token, startDate: start, endDate: end)
+            let remote = try await HistoryService.trips(carId: car.carId, accessToken: token, startDate: start, endDate: end)
+
+            // 1.17.0：合并手机 GPS 兜底行程（仅保留车联网无轨迹的新增段）
+            let local = SharedStore.loadGpsTracks()
+            var merged = remote
+            for g in local {
+                // 若已有时间相近且带轨迹的车联网行程，则不重复加入
+                let duplicate = remote.contains { r in
+                    r.hasTrack && r.startTime.prefix(16) == g.startTime.prefix(16)
+                }
+                if !duplicate {
+                    merged.append(TripRecord(
+                        drivingHistoryId: "gps-\(g.id)",
+                        startTime: g.startTime, endTime: g.endTime,
+                        startAddress: g.startAddress, endAddress: g.endAddress,
+                        mileage: g.mileageKm, spendTime: nil, avgSpeed: nil,
+                        oil: nil, points: g.points,
+                        startCoordinate: g.points.first, endCoordinate: g.points.last
+                    ))
+                }
+            }
+            records = merged.sorted { $0.startTime > $1.startTime }
         } catch {
             errorText = error.localizedDescription
         }

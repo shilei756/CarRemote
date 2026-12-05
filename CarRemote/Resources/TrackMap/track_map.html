@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+/*__LEAFLET_CSS__*/
+html,body{margin:0;padding:0;height:100%;background:#0b0f14;overflow:hidden;font-family:-apple-system,system-ui,sans-serif;}
+#map{width:100%;height:100%;background:#0b0f14;z-index:1;}
+/* 高德浅色瓦片 -> 暗色，贴合黑色主题 */
+.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.72);}
+.leaflet-container{background:#0b0f14;}
+.leaflet-control-attribution{background:rgba(0,0,0,.55)!important;color:#8a93a0!important;font-size:9px;}
+.leaflet-control-attribution a{color:#7fa8ff!important;}
+.leaflet-bar a{background:#1a2029!important;color:#c9d4e2!important;border-bottom-color:#2a323d!important;}
+.leaflet-bar a:hover{background:#242c37!important;}
+/* 起点/终点 */
+.trk-pin{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:700;color:#fff;border:2px solid rgba(255,255,255,.9);
+  box-shadow:0 2px 8px rgba(0,0,0,.5);}
+.trk-start{background:#22c55e;}
+.trk-end{background:#ef4444;}
+/* 小车 */
+.trk-car{width:34px;height:34px;border-radius:50%;background:rgba(239,68,68,.18);
+  border:2px solid #ef4444;display:flex;align-items:center;justify-content:center;font-size:20px;
+  box-shadow:0 0 0 4px rgba(239,68,68,.15),0 2px 10px rgba(0,0,0,.5);}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+/*__LEAFLET_JS__*/
+</script>
+<script>
+(function(){
+  // 高德网页底图瓦片（GCJ-02，免 Key）
+  var tile = L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',{
+    subdomains:['1','2','3','4'], maxZoom:18, minZoom:3, attribution:'© 高德地图'
+  });
+  var map = L.map('map',{zoomControl:false,attributionControl:true}).setView([39.9,116.4],12);
+  tile.addTo(map);
+  L.control.zoom({position:'bottomright'}).addTo(map);
+
+  var pts=[];            // [[lat,lng],...] GCJ-02
+  var fullLine=null, walkedLine=null, carMarker=null, sMarker=null, eMarker=null;
+  var progress=0;
+
+  function interp(p){
+    if(!pts.length) return null;
+    if(pts.length===1) return pts[0];
+    var pos=(pts.length-1)*Math.min(Math.max(p,0),1);
+    var i=Math.floor(pos);
+    if(i>=pts.length-1) return pts[pts.length-1];
+    var f=pos-i;
+    return [pts[i][0]+(pts[i+1][0]-pts[i][0])*f, pts[i][1]+(pts[i+1][1]-pts[i][1])*f];
+  }
+
+  // data: {points:[[lat,lng],...], start:[lat,lng]|null, end:[lat,lng]|null}
+  window.TrackAPI = {
+    setTrack: function(data){
+      pts = (data && data.points) || [];
+      if(fullLine){ map.removeLayer(fullLine); fullLine=null; }
+      if(walkedLine){ map.removeLayer(walkedLine); walkedLine=null; }
+      if(carMarker){ map.removeLayer(carMarker); carMarker=null; }
+      if(sMarker){ map.removeLayer(sMarker); sMarker=null; }
+      if(eMarker){ map.removeLayer(eMarker); eMarker=null; }
+      if(pts.length>=2){
+        fullLine = L.polyline(pts,{color:'#5b6b80',weight:5,opacity:.55,lineCap:'round',lineJoin:'round'}).addTo(map);
+        walkedLine = L.polyline([pts[0]],{color:'#ef4444',weight:6,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(map);
+        var c=interp(0);
+        carMarker = L.marker(c,{icon:L.divIcon({className:'',html:'<div class="trk-car">🚗</div>',iconSize:[34,34],iconAnchor:[17,17]}),zIndexOffset:1000}).addTo(map);
+        map.fitBounds(L.latLngBounds(pts).pad(0.18));
+      }
+      var s=(data&&data.start)||pts[0], e=(data&&data.end)||pts[pts.length-1];
+      if(s){ sMarker=L.marker(s,{icon:L.divIcon({className:'',html:'<div class="trk-pin trk-start">起</div>',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map); }
+      if(e){ eMarker=L.marker(e,{icon:L.divIcon({className:'',html:'<div class="trk-pin trk-end">终</div>',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map); }
+      this.setProgress(0);
+    },
+    setProgress: function(p){
+      progress=p;
+      if(walkedLine && pts.length>=2){
+        var n=Math.max(1,Math.round((pts.length-1)*Math.min(Math.max(p,0),1))+1);
+        walkedLine.setLatLngs(pts.slice(0,n));
+      }
+      if(carMarker){ var c=interp(p); if(c) carMarker.setLatLng(c); }
+    },
+    ready: true
+  };
+})();
+</script>
+</body>
+</html>
