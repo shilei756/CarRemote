@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import CoreLocation
+import MapKit
 import UIKit
 import CarCore
 
@@ -357,8 +358,21 @@ struct TrackReplayView: View {
                 drivingHistoryId: record.drivingHistoryId,
                 accessToken: token, carId: carId,
                 startDate: s.isEmpty ? nil : s, endDate: e.isEmpty ? nil : e)
+            var report = result.report
+
+            // 追加：地址解析诊断——看起终点地址被解析到了哪个坐标
+            report += "\n=== 地址解析诊断 ===\n"
+            report += "起点原文: \(record.startAddress)\n"
+            report += "终点原文: \(record.endAddress)\n"
+            let gs = await Self.geocode(record.startAddress)
+            let ge = await Self.geocode(record.endAddress)
+            report += "起点坐标: \(gs.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "解析失败")\n"
+            report += "终点坐标: \(ge.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "解析失败")\n"
+            report += "行程自带起点: \(record.startCoordinate.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "无")\n"
+            report += "行程自带终点: \(record.endCoordinate.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "无")\n"
+
             await MainActor.run {
-                self.diagnosticText = result.report
+                self.diagnosticText = report
                 self.isDiagnosing = false
             }
         }
@@ -375,24 +389,31 @@ struct TrackReplayView: View {
         )
     }
 
-    /// CLGeocoder 返回苹果标准 WGS-84 坐标，高德地图用 GCJ-02（火星坐标）。
-    /// 直接把 WGS-84 画到高德上会偏移几百米——这里做标准转换后再返回。
+    /// 用 MKLocalSearch 做 POI 搜索定位地址（对"XX公司/小区/厂区"命中率远高于 CLGeocoder）。
+    /// 1.17.4 修复：①保留完整地址（括号里的城市是关键地域限定，删掉会解析到外省同名地点）；
+    /// ②不再做 WGS→GCJ 转换——MapKit 在国内返回的就是 GCJ-02，与高德同源，再转会二次偏移。
     private static func geocode(_ address: String) async -> TrackPoint? {
-        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != "--" else { return nil }
-        // 去掉括号里的补充描述，提高中文地址解析命中率
-        var clean = trimmed
-        if let l = clean.range(of: "(") { clean = String(clean[..<l.lowerBound]) }
-        if let l = clean.range(of: "（") { clean = String(clean[..<l.lowerBound]) }
-        clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return nil }
+        let full = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !full.isEmpty, full != "--" else { return nil }
 
+        // 1) 优先 POI 搜索：用完整地址做自然语言查询
+        if let p = await localSearch(full) { return p }
+
+        // 2) POI 未命中，尝试去掉公司后缀/括号补充说明再搜（仍保留城市信息）
+        var alt = full
+        for suffix in ["有限公司", "有限责任公司", "股份有限公司", "公司"] {
+            if let r = alt.range(of: suffix) { alt = String(alt[..<r.lowerBound]); break }
+        }
+        alt = alt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !alt.isEmpty, alt != full, let p = await localSearch(alt) { return p }
+
+        // 3) 最后用 CLGeocoder 系统地理编码兜底（保留完整地址，不删括号）
         return await withCheckedContinuation { cont in
-            CLGeocoder().geocodeAddressString(clean) { marks, _ in
+            CLGeocoder().geocodeAddressString(full) { marks, _ in
                 if let coord = marks?.first?.location?.coordinate,
-                   coord.latitude.isFinite, coord.longitude.isFinite {
-                    let gcj = Self.wgs84ToGCJ02(lat: coord.latitude, lon: coord.longitude)
-                    cont.resume(returning: TrackPoint(latitude: gcj.lat, longitude: gcj.lon))
+                   coord.latitude.isFinite, coord.longitude.isFinite,
+                   abs(coord.latitude) > 0.0001 || abs(coord.longitude) > 0.0001 {
+                    cont.resume(returning: TrackPoint(latitude: coord.latitude, longitude: coord.longitude))
                 } else {
                     cont.resume(returning: nil)
                 }
@@ -400,40 +421,20 @@ struct TrackReplayView: View {
         }
     }
 
-    /// 标准 WGS-84 → GCJ-02 转换（国内偏移修正），让系统地理编码结果对齐高德底图。
-    private static func wgs84ToGCJ02(lat: Double, lon: Double) -> (lat: Double, lon: Double) {
-        let a = 6378245.0                       // 克拉索夫斯基椭球长半轴
-        let ee = 0.00669342162296594323         // 偏心率平方
-        if outOfChina(lat: lat, lon: lon) { return (lat, lon) }
-        var dLat = transformLat(x: lon - 105.0, y: lat - 35.0)
-        var dLon = transformLon(x: lon - 105.0, y: lat - 35.0)
-        let radLat = lat / 180.0 * Double.pi
-        var magic = sin(radLat)
-        magic = 1 - ee * magic * magic
-        let sqrtMagic = sqrt(magic)
-        dLat = dLat * 180.0 / ((a * (1 - ee)) / (magic * sqrtMagic) * Double.pi)
-        dLon = dLon * 180.0 / (a / sqrtMagic * cos(radLat) * Double.pi)
-        return (lat + dLat, lon + dLon)
-    }
-
-    private static func outOfChina(lat: Double, lon: Double) -> Bool {
-        lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
-    }
-
-    private static func transformLat(x: Double, y: Double) -> Double {
-        var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))
-        ret += (20.0 * sin(6.0 * x * Double.pi) + 20.0 * sin(2.0 * x * Double.pi)) * 2.0 / 3.0
-        ret += (20.0 * sin(y * Double.pi) + 40.0 * sin(y / 3.0 * Double.pi)) * 2.0 / 3.0
-        ret += (160.0 * sin(y / 12.0 * Double.pi) + 320 * sin(y * Double.pi / 30.0)) * 2.0 / 3.0
-        return ret
-    }
-
-    private static func transformLon(x: Double, y: Double) -> Double {
-        var ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * sqrt(abs(x))
-        ret += (20.0 * sin(6.0 * x * Double.pi) + 20.0 * sin(2.0 * x * Double.pi)) * 2.0 / 3.0
-        ret += (20.0 * sin(x * Double.pi) + 40.0 * sin(x / 3.0 * Double.pi)) * 2.0 / 3.0
-        ret += (150.0 * sin(x / 12.0 * Double.pi) + 300.0 * sin(x / 30.0 * Double.pi)) * 2.0 / 3.0
-        return ret
+    /// MKLocalSearch 自然语言 POI 搜索，返回 GCJ-02 坐标（国内 MapKit 与高德同源）。
+    private static func localSearch(_ query: String) async -> TrackPoint? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        let search = MKLocalSearch(request: request)
+        guard let response = try? await search.start() else { return nil }
+        for item in response.mapItems {
+            let c = item.placemark.coordinate
+            if c.latitude.isFinite, c.longitude.isFinite,
+               abs(c.latitude) > 0.0001 || abs(c.longitude) > 0.0001 {
+                return TrackPoint(latitude: c.latitude, longitude: c.longitude)
+            }
+        }
+        return nil
     }
 
     private var replayControls: some View {
