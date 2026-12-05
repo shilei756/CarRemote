@@ -250,8 +250,18 @@ struct TrackReplayView: View {
                 }
             }
 
-            // 2) 合并来源：官方点 > record 自带点
+            // 2) 合并来源优先级：
+            //    ① 官方接口点（若车型支持）
+            //    ② 1.18.0 手机后台 GPS 按行程点火/熄火时间窗口裁剪出的真实轨迹
+            //       —— 绕过服务端 code:7「此车型不支持行车轨迹」，逛商场静止点已过滤
+            //    ③ record 自带点
             var pts = official.filter { $0.isValid }
+            if pts.count < 2 {
+                let local = SharedStore.gpsTrackPoints(startTime: record.startTime,
+                                                       endTime: record.endTime)
+                pts = local.filter { $0.isValid }
+                if pts.count >= 2 { trackSource = "手机记录轨迹" }
+            }
             if pts.count < 2 {
                 pts = record.points.filter { $0.isValid }
             }

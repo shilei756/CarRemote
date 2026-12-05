@@ -515,7 +515,15 @@ struct TripHistorySheet: View {
                     Button("关闭") { dismiss() }.foregroundStyle(WebTheme.blue)
                 }
             }
-            .task { await load() }
+            .task {
+                // 1.18.0：用户主动进入「我的行程」→ 上下文触发后台定位授权，
+                // 之后关闭软件也能记录真实轨迹（只记时速>10km的点）。
+                if GpsTrackRecorder.isEnabled {
+                    GpsTrackRecorder.shared.requestBackgroundPermission()
+                    GpsTrackRecorder.shared.startMonitoringIfNeeded()
+                }
+                await load()
+            }
             .sheet(item: $replayRecord) { rec in
                 TrackReplayView(record: rec)
             }

@@ -71,8 +71,8 @@ struct DashboardView: View {
     @State private var weatherPreview: String = SharedStore.weatherPreview
     /// 1.16.3：车况栏卡片在屏幕坐标的 frame，作为雨-water花/雪堆积落点（含卡片宽度）
     @State private var weatherImpactRect: CGRect = .zero
-    /// 1.17.0：点火状态边沿检测，用于手机 GPS 轨迹兜底（车联网缺轨迹时补）
-    @State private var lastEngineRunning = false
+    /// 1.18.0：后台行车轨迹采样由 AppState 登录后常驻启动，不再依赖点火信号。
+    /// 这样关闭软件也能记录，事后用车联网行程时间窗口裁剪出真实轨迹。
 
     private var settings: AppSettings { SharedStore.loadSettings() }
 
@@ -207,16 +207,7 @@ struct DashboardView: View {
             }
             // 1.16.3：接收车况栏卡片 frame，驱动水花/积雪落点（滚动时实时跟随）
             .onPreferenceChange(WeatherImpactRectKey.self) { weatherImpactRect = $0 }
-            // 1.17.0：点火→熄火边沿触发手机 GPS 轨迹记录（车联网无轨迹时兜底）
-            .onReceive(appState.$status) { status in
-                let running = status?.engineRunning ?? false
-                if running && !lastEngineRunning {
-                    GpsTrackRecorder.shared.startIfAuthorized()
-                } else if !running && lastEngineRunning {
-                    GpsTrackRecorder.shared.stopAndSave()
-                }
-                lastEngineRunning = running
-            }
+            // 1.18.0：后台行车轨迹常驻采样由 AppState 登录后统一启动（见 startGpsSampling）
             .refreshable {
                 await appState.refreshStatus()
             }

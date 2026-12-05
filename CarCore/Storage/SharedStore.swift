@@ -801,6 +801,10 @@ public enum SharedStore {
         static let vehicleAlertReasons = "carremote.vehicleAlertReasons"
         /// 1.17.0：手机 GPS 兜底轨迹（车联网无 points 时使用）
         static let gpsTracks = "carremote.gpsTracks"
+        /// 1.18.0：后台 GPS 原始采样池（带时间戳/车速，按点火-熄火窗口裁剪出轨迹）
+        static let gpsSamples = "carremote.gpsSamples"
+        /// 1.18.0：后台行车轨迹记录总开关
+        static let gpsTrackEnabled = "carremote.gpsTrackEnabled"
         /// 1.10.0 小组件防误触开关（独立轻量键，供小组件在免签环境也能读到）
         static let widgetGuard = "carremote.widgetGuardEnabled"
     }
@@ -1387,6 +1391,115 @@ public enum SharedStore {
         // 只保留最近 30 条，避免无限增长
         if all.count > 30 { all = Array(all.suffix(30)) }
         saveGpsTracks(all)
+    }
+
+    // MARK: 1.18.0 后台 GPS 原始采样池
+    // 手机常驻采样，只留时速 > 10km/h 的点；按车联网行程的点火/熄火时间窗口
+    // 裁剪出每段真实轨迹，绕过服务端 code:7「此车型不支持行车轨迹」。
+
+    /// 一个带时间戳的 GPS 原始采样点
+    public struct GpsSample: Codable, Sendable, Equatable {
+        public let latitude: Double
+        public let longitude: Double
+        /// 毫秒时间戳（采样时刻）
+        public let timeMs: Int64
+        /// 采样瞬时车速 km/h
+        public let speedKmh: Double
+        public init(latitude: Double, longitude: Double, timeMs: Int64, speedKmh: Double) {
+            self.latitude = latitude
+            self.longitude = longitude
+            self.timeMs = timeMs
+            self.speedKmh = speedKmh
+        }
+        public var isValid: Bool {
+            latitude.isFinite && longitude.isFinite &&
+            abs(latitude) <= 90 && abs(longitude) <= 180 &&
+            (abs(latitude) > 0.0001 || abs(longitude) > 0.0001)
+        }
+    }
+
+    /// 采样池最多保留的时长（30 天，与「我的行程」一致）
+    private static let gpsSampleTTL: TimeInterval = 30 * 24 * 3600
+
+    public static func loadGpsSamples() -> [GpsSample] {
+        for d in allDefaults {
+            if let data = d.data(forKey: Key.gpsSamples),
+               let arr = try? JSONDecoder().decode([GpsSample].self, from: data) {
+                return arr
+            }
+        }
+        return []
+    }
+
+    public static func saveGpsSamples(_ samples: [GpsSample]) {
+        guard let data = try? JSONEncoder().encode(samples) else { return }
+        allDefaults.forEach { $0.set(data, forKey: Key.gpsSamples) }
+    }
+
+    /// 追加采样点，并按 TTL 清理过期点（避免无限增长）。
+    public static func appendGpsSamples(_ newSamples: [GpsSample]) {
+        guard !newSamples.isEmpty else { return }
+        var all = loadGpsSamples()
+        all.append(contentsOf: newSamples)
+        let cutoff = Int64(Date().addingTimeInterval(-gpsSampleTTL).timeIntervalSince1970 * 1000)
+        all = all.filter { $0.timeMs >= cutoff && $0.isValid }
+        saveGpsSamples(all)
+    }
+
+    /// 清空采样池（设置页手动清理用）
+    public static func clearGpsSamples() {
+        allDefaults.forEach { $0.removeObject(forKey: Key.gpsSamples) }
+    }
+
+    /// 后台行车轨迹记录总开关（默认开）
+    public static func loadGpsTrackEnabled() -> Bool {
+        for d in allDefaults {
+            if d.object(forKey: Key.gpsTrackEnabled) != nil {
+                return d.bool(forKey: Key.gpsTrackEnabled)
+            }
+        }
+        return true
+    }
+
+    public static func saveGpsTrackEnabled(_ enabled: Bool) {
+        allDefaults.forEach { $0.set(enabled, forKey: Key.gpsTrackEnabled) }
+    }
+
+    /// 按车联网行程的起止时间（yyyy-MM-dd HH:mm:ss）裁剪采样池，
+    /// 返回该时间段内时速 > 阈值、且已去抖的轨迹点。
+    /// - Parameters:
+    ///   - startTime: 点火时间字符串
+    ///   - endTime: 熄火时间字符串
+    ///   - threshold: 最低车速 km/h（默认 10，过滤逛商场等静止时段）
+    ///   - padSeconds: 时间窗口前后各放宽的秒数（抵消车联网时间与手机时钟的小偏差）
+    public static func gpsTrackPoints(startTime: String, endTime: String,
+                                      threshold: Double = 10,
+                                      padSeconds: TimeInterval = 90) -> [TrackPoint] {
+        // 兼容 "yyyy-MM-dd HH:mm:ss" 与 ISO "yyyy-MM-ddTHH:mm:ss"
+        let parse: (String) -> Date? = { text in
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            for fmt in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+                f.dateFormat = fmt
+                if let d = f.date(from: text) { return d }
+            }
+            // 毫秒/秒时间戳字符串
+            if let ms = Int64(text), ms > 1_000_000_000 {
+                let secs = ms > 10_000_000_000 ? Double(ms) / 1000 : Double(ms)
+                return Date(timeIntervalSince1970: secs)
+            }
+            return nil
+        }
+        guard let s = parse(startTime), let e = parse(endTime), e > s else { return [] }
+        let from = s.addingTimeInterval(-padSeconds).timeIntervalSince1970 * 1000
+        let to = e.addingTimeInterval(padSeconds).timeIntervalSince1970 * 1000
+        let samples = loadGpsSamples()
+            .filter { $0.timeMs >= Int64(from) && $0.timeMs <= Int64(to) && $0.speedKmh >= threshold }
+            .sorted { $0.timeMs < $1.timeMs }
+        return samples.map {
+            TrackPoint(latitude: $0.latitude, longitude: $0.longitude,
+                       timeMs: $0.timeMs, speed: $0.speedKmh)
+        }
     }
 
 }

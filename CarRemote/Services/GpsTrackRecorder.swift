@@ -3,12 +3,23 @@ import CoreLocation
 import CarCore
 
 // =============================================================
-//  手机 GPS 兜底轨迹记录（1.17.0）
-//  车联网行程没有 points 时的兜底：App 在前台、车辆点火期间采样 GPS，
-//  熄火自动停止并落地为一条本地行程（SharedStore.gpsTracks）。
-//  · 只申请「使用期间」权限（Info.plist 已有），不做后台常驻——省电、无审核风险。
-//  · 采样间隔 5 秒 / 位移 > 8 米才记一点，避免原地抖动。
-//  · 里程按相邻点 Haversine 距离累加。
+//  1.18.0 后台行车轨迹采样（事后对齐方案）
+//
+//  思路（用户提出）：不依赖服务端被屏蔽的轨迹接口，也不要 App 实时知道点火熄火。
+//  1) 手机常驻后台采样 GPS，只保留时速 > 10km/h 的点（逛商场/红灯静止自动过滤）；
+//  2) 车联网「我的行程」接口能拿到精确的点火/熄火时间（此接口未被屏蔽）；
+//  3) 查看回放时，用行程时间窗口从采样池裁剪出真实轨迹点。
+//     服务端 code:7 只屏蔽轨迹点，屏蔽不了时间——由此绕过。
+//
+//  省电：
+//  · activityType = .automotiveNavigation + pausesLocationUpdatesAutomatically，
+//    系统检测到静止会自动暂停 GPS，重新移动时恢复。
+//  · distanceFilter = 15 米，去抖；批量落盘（每 20 点或 30 秒）减少 IO。
+//  · 采样点带精确时间戳与瞬时车速，30 天滚动清理。
+//
+//  权限：申请「始终允许」+ UIBackgroundModes location（Info.plist 已配），
+//  首次在用户进入行程相关页面时上下文触发授权，关闭软件也能记录。
+//  被系统杀掉后由 significantLocationChange 唤醒补采。
 // =============================================================
 
 @MainActor
@@ -16,73 +27,98 @@ final class GpsTrackRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
 
     static let shared = GpsTrackRecorder()
 
-    @Published private(set) var isRecording = false
-    @Published private(set) var pointCount = 0
+    @Published private(set) var isMonitoring = false
+    @Published private(set) var sampleCount = 0
+    /// 用户是否已授权后台定位（供 UI 展示状态）
+    @Published private(set) var backgroundAuthorized = false
 
     private let manager = CLLocationManager()
-    private var points: [TrackPoint] = []
-    private var startTime: Date?
-    private var lastLocation: CLLocation?
+
+    /// 落盘缓冲
+    private var buffer: [SharedStore.GpsSample] = []
+    private var lastFlushAt: Date = Date()
 
     /// 采样阈值
     private let minInterval: TimeInterval = 5
-    private let minDistance: CLLocationDistance = 8
+    private let minDistance: CLLocationDistance = 15
+    private let speedThresholdKmh: Double = 10
+    private let flushCount = 20
+    private let flushInterval: TimeInterval = 30
+
     private var lastSampleAt: Date?
-    /// 用户点火时未授权，先记下"待启动"，授权回调后自动开始
-    private var pendingStart = false
+    private var lastLocation: CLLocation?
+
+    /// 总开关（用户可在设置关闭，默认开）
+    static var isEnabled: Bool {
+        get { SharedStore.loadGpsTrackEnabled() }
+        set { SharedStore.saveGpsTrackEnabled(newValue) }
+    }
 
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        manager.distanceFilter = 8
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = minDistance
         manager.activityType = .automotiveNavigation
-    }
-
-    /// 车辆从熄火→点火时调用（前台）。已授权则开始采样，未授权则请求权限。
-    func startIfAuthorized() {
-        switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            startRecording()
-        case .notDetermined:
-            pendingStart = true
-            manager.requestWhenInUseAuthorization()
-        default:
-            break
+        manager.pausesLocationUpdatesAutomatically = true
+        if #available(iOS 15.0, *) {
+            manager.showsBackgroundLocationIndicator = true
         }
     }
 
-    /// 车辆熄火时调用：停止采样并落地。
-    func stopAndSave() {
-        guard isRecording, let start = startTime else { return }
-        manager.stopUpdatingLocation()
-        isRecording = false
-        pendingStart = false
+    // MARK: - 公开控制
 
-        let mileage = accumulatedKm(points)
-        let track = SharedStore.GpsTrack(
-            startTime: Self.fmt(start),
-            endTime: Self.fmt(Date()),
-            startAddress: "手机记录",
-            endAddress: "手机记录",
-            points: points,
-            mileageKm: mileage > 0 ? mileage : nil
-        )
-        SharedStore.appendGpsTrack(track)
-        points.removeAll()
-        lastLocation = nil
-        startTime = nil
-        pointCount = 0
+    /// 进入 App 且已登录时调用：只启动「已授权」的常驻采样，不主动弹权限框。
+    /// 首次授权放在「我的行程」页的上下文里触发（见 requestBackgroundPermission）。
+    func startMonitoringIfNeeded() {
+        guard Self.isEnabled else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways:
+            backgroundAuthorized = true
+            reallyStart()
+        case .authorizedWhenInUse:
+            // 用户只给了「使用期间」：前台采样可用，后台靠 significantLocationChange 补采
+            backgroundAuthorized = false
+            reallyStart()
+        default:
+            backgroundAuthorized = false
+        }
     }
 
-    private func startRecording() {
-        guard !isRecording else { return }
-        points.removeAll()
-        lastLocation = nil
-        startTime = Date()
+    /// 在用户主动进入「我的行程」页等上下文里调用，请求「始终允许」后台定位。
+    func requestBackgroundPermission() {
+        guard manager.authorizationStatus == .notDetermined ||
+              manager.authorizationStatus == .authorizedWhenInUse else { return }
+        manager.requestAlwaysAuthorization()
+    }
+
+    func stopMonitoring() {
+        manager.stopUpdatingLocation()
+        manager.stopMonitoringSignificantLocationChanges()
+        isMonitoring = false
+        flushBuffer()
+    }
+
+    /// 设置页展示用：当前权限状态文案
+    var permissionDescription: String {
+        switch manager.authorizationStatus {
+        case .authorizedAlways: return "始终允许（后台可记录）"
+        case .authorizedWhenInUse: return "仅使用期间（后台受限）"
+        case .denied, .restricted: return "已关闭定位权限"
+        case .notDetermined: return "未申请"
+        @unknown default: return "未知"
+        }
+    }
+
+    private func reallyStart() {
+        guard !isMonitoring else { return }
+        isMonitoring = true
+        buffer.removeAll()
         lastSampleAt = nil
-        isRecording = true
+        lastLocation = nil
         manager.startUpdatingLocation()
+        // 被杀掉后的唤醒兜底：重大位置变化时系统重新拉起 App
+        manager.startMonitoringSignificantLocationChanges()
     }
 
     // MARK: - CLLocationManagerDelegate
@@ -90,56 +126,80 @@ final class GpsTrackRecorder: NSObject, ObservableObject, CLLocationManagerDeleg
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         Task { @MainActor [weak self] in
-            guard let self, status == .authorizedWhenInUse || status == .authorizedAlways else { return }
-            // 若用户点火时请求过授权，授权完成后自动开始采样
-            if self.pendingStart {
-                self.pendingStart = false
-                if !self.isRecording { self.startRecording() }
+            guard let self else { return }
+            self.backgroundAuthorized = (status == .authorizedAlways)
+            if status == .authorizedAlways || status == .authorizedWhenInUse {
+                if Self.isEnabled { self.reallyStart() }
+            } else {
+                self.isMonitoring = false
             }
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor [weak self] in
-            guard let self, self.isRecording else { return }
-            for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy <= 100 {
-                if let last = self.lastSampleAt, Date().timeIntervalSince(last) < self.minInterval { continue }
-                if let lastLoc = self.lastLocation, loc.distance(from: lastLoc) < self.minDistance { continue }
-                let p = TrackPoint(
+            guard let self, self.isMonitoring, Self.isEnabled else { return }
+            for loc in locations {
+                // 精度过滤：丢掉室内/漂移点
+                guard loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 100 else { continue }
+
+                // 计算车速：优先系统 speed，异常时用相邻点位移/时间估算
+                let kmh = self.speedKmh(of: loc)
+
+                // 核心：只保留时速 > 10km/h 的点（逛商场/等红灯不记）
+                guard kmh >= self.speedThresholdKmh else { continue }
+
+                // 时间/距离去抖
+                if let last = self.lastSampleAt,
+                   loc.timestamp.timeIntervalSince(last) < self.minInterval { continue }
+                if let lastLoc = self.lastLocation,
+                   loc.distance(from: lastLoc) < self.minDistance { continue }
+
+                let sample = SharedStore.GpsSample(
                     latitude: loc.coordinate.latitude,
                     longitude: loc.coordinate.longitude,
                     timeMs: Int64(loc.timestamp.timeIntervalSince1970 * 1000),
-                    speed: loc.speed >= 0 ? loc.speed * 3.6 : nil
+                    speedKmh: kmh
                 )
-                self.points.append(p)
+                guard sample.isValid else { continue }
+                self.buffer.append(sample)
                 self.lastLocation = loc
-                self.lastSampleAt = Date()
-                self.pointCount = self.points.count
+                self.lastSampleAt = loc.timestamp
+                self.sampleCount += 1
+
+                if self.buffer.count >= self.flushCount { self.flushBuffer() }
+            }
+            // 定时落盘：即使不足 20 点，超过 30 秒也写一次
+            if Date().timeIntervalSince(self.lastFlushAt) >= self.flushInterval {
+                self.flushBuffer()
             }
         }
     }
 
+    /// 被杀后 significant change 唤醒：重新拉起常驻采样并补一个点
+    nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        // visit 精度低，仅作唤醒信号
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // 定位失败不影响控车，静默忽略
+        // 定位失败静默忽略，不影响控车
     }
 
     // MARK: - 工具
 
-    private func accumulatedKm(_ pts: [TrackPoint]) -> Double {
-        guard pts.count >= 2 else { return 0 }
-        var total: CLLocationDistance = 0
-        for i in 1..<pts.count {
-            let a = CLLocation(latitude: pts[i-1].latitude, longitude: pts[i-1].longitude)
-            let b = CLLocation(latitude: pts[i].latitude, longitude: pts[i].longitude)
-            total += a.distance(from: b)
+    private func speedKmh(of loc: CLLocation) -> Double {
+        if loc.speed >= 0 { return loc.speed * 3.6 }
+        if let last = lastLocation, let lastAt = lastSampleAt {
+            let dt = loc.timestamp.timeIntervalSince(lastAt)
+            if dt > 0 { return (loc.distance(from: last) / dt) * 3.6 }
         }
-        return total / 1000
+        return 0
     }
 
-    private static func fmt(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: date)
+    private func flushBuffer() {
+        guard !buffer.isEmpty else { return }
+        SharedStore.appendGpsSamples(buffer)
+        buffer.removeAll()
+        lastFlushAt = Date()
     }
 }

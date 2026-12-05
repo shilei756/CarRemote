@@ -156,6 +156,9 @@ final class AppState: ObservableObject {
             await refreshAdminRole()
             await refreshStatus()
             startAccessMonitor()
+            // 1.18.0：登录后启动后台行车轨迹常驻采样（只记时速>10km的点），
+            // 关闭软件也能记录，事后用车联网行程时间窗口裁剪出真实轨迹。
+            GpsTrackRecorder.shared.startMonitoringIfNeeded()
         }
     }
 
@@ -193,6 +196,8 @@ final class AppState: ObservableObject {
         isAdminUser = false
         errorMessage = nil
         stopAccessMonitor()
+        // 1.18.0：登出时停止后台行车轨迹采样
+        GpsTrackRecorder.shared.stopMonitoring()
         phase = .loggedOut
     }
 

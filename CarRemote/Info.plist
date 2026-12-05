@@ -44,7 +44,13 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>近程通信需要连接车机 WiFi 读取行车记录仪视频，请在系统设置中允许本 App 访问本地网络</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>获取您所在城市的实时天气，在车模上显示晴天、阴天、下雨或下雪场景</string>
+	<string>获取您所在城市的实时天气，并在车辆行驶时记录行车轨迹（仅时速超过 10 公里时记录，用于「我的行程」回放）。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>需要在后台记录行车轨迹：仅当时速超过 10 公里时采样，停车后自动停止，用于「我的行程」精确回放。关闭软件也能记录，可随时在系统设置中关闭。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
