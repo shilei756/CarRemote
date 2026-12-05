@@ -171,7 +171,7 @@ public enum HistoryService {
         }
     }
 
-    /// 我的行程（默认近 7 天）
+    /// 我的行程（默认近 30 天）
     public static func trips(carId: String, accessToken: String, startDate: String, endDate: String) async throws -> [TripRecord] {
         guard var components = URLComponents(string: APIConfig.iovBaseURL + "/driving") else {
             throw APIError.invalidURL
@@ -190,7 +190,8 @@ public enum HistoryService {
               dict.bool("success") == true || dict.int("status_code") == 0 || dict.int("code") == 0,
               let array = dict["data"] as? [[String: Any]] else { return [] }
         return array.reversed().map { item in
-            let points = Self.parsePoints(item["points"])
+            // 1.17.1：全字段扫描解析轨迹点（字段名/结构各版本差异很大）
+            let points = Self.parseTrack(from: item)
             let startCoord = Self.parseCoordinate(item, prefix: "start") ?? points.first
             let endCoord = Self.parseCoordinate(item, prefix: "end") ?? points.last
             return TripRecord(
@@ -210,10 +211,54 @@ public enum HistoryService {
         }
     }
 
-    // MARK: - 轨迹点解析（车联网 points 字段，兼容多种格式）
+    // MARK: - 轨迹点解析（车联网 points 字段，兼容多种版本/结构）
 
-    /// points 可能是：数组字典 [{lat,lon,timeMs}, ...] / 字符串 "lat,lon;lat,lon" / 嵌套 data。
-    /// 字段名也兼容 lat/latitude/gpsLatitude、lon/lng/longitude/gpsLongitude。
+    /// 1.17.1：全字段扫描找轨迹点。官方 App 逆向显示字段有 points / gpsTime / timeMs，
+    /// 但不同版本/车型字段名和结构差异极大（points / gpsList / trajectory / trackPoints …），
+    /// 故遍历行程对象的所有键，凡是「数组且元素含经纬度」的都尝试解析，取点最多的一组。
+    private static func parseTrack(from item: [String: Any]) -> [TrackPoint] {
+        var best: [TrackPoint] = []
+        // 优先尝试已知轨迹字段
+        let preferred = ["points", "gpsList", "gpsPoints", "trajectory", "trackPoints",
+                         "track", "path", "locations", "locationList", "gps", "route", "line"]
+        var candidates: [Any] = []
+        for key in preferred {
+            if let v = item[key] { candidates.append(v) }
+        }
+        // 兜底：扫描全部字段（跳过地址/时间等标量，只收容器）
+        for (key, value) in item {
+            if preferred.contains(key) { continue }
+            if value is [Any] || value is [[String: Any]] || value is [String: Any] {
+                candidates.append(value)
+            }
+        }
+        for raw in candidates {
+            let pts = parsePoints(raw)
+            if pts.count > best.count { best = pts }
+        }
+        // 最后再试：整个 item 序列化成 JSON 字符串里回搜 points 片段（极少数版本 points 是转义字符串）
+        if best.isEmpty {
+            best = parsePoints(embeddedPointsJSON(in: item))
+        }
+        return best
+    }
+
+    /// 极少数版本把 points 作为一段 JSON 字符串塞进别的字段，这里回搜。
+    private static func embeddedPointsJSON(in item: [String: Any]) -> Any? {
+        for (_, value) in item {
+            guard let s = value as? String, s.contains("lat") || s.contains("lng") || s.contains("longitude"),
+                  let data = s.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) else { continue }
+            if obj is [Any] { return obj }
+        }
+        return nil
+    }
+
+    /// points 可能是：数组字典 [{lat,lon,timeMs}, ...] / 字符串 "lat,lon;lat,lon" / 嵌套 data / JSON 字符串。
+    /// 字段名也兼容 lat/latitude/gpsLatitude、lon/lng/longitude/gpsLongitude、x/y 等。
+    private static let latKeys = ["latitude", "lat", "gpsLatitude", "gpsLat", "LAT", "pointLat", "y"]
+    private static let lonKeys = ["longitude", "lon", "lng", "gpsLongitude", "gpsLon", "LON", "pointLon", "x"]
+
     private static func parsePoints(_ raw: Any?) -> [TrackPoint] {
         guard let raw else { return [] }
         var dicts: [[String: Any]] = []
@@ -222,51 +267,90 @@ public enum HistoryService {
             dicts = arr
         } else if let arr = raw as? [Any] {
             dicts = arr.compactMap { $0 as? [String: Any] }
-        } else if let s = raw as? String, !s.isEmpty {
-            // 兼容 "lat,lon;lat,lon" 或 "lat,lon|lat,lon"
-            let separated = s.replacingOccurrences(of: "|", with: ";")
-                .components(separatedBy: ";")
-            var pts: [TrackPoint] = []
-            for pair in separated {
-                let nums = pair.components(separatedBy: ",")
-                guard nums.count >= 2,
-                      let lat = Double(nums[0].trimmingCharacters(in: .whitespaces)),
-                      let lon = Double(nums[1].trimmingCharacters(in: .whitespaces)) else { continue }
-                let p = TrackPoint(latitude: lat, longitude: lon)
-                if p.isValid { pts.append(p) }
+            // 元素可能直接是 "lat,lon" 字符串
+            if dicts.isEmpty {
+                var pts: [TrackPoint] = []
+                for el in arr {
+                    guard let s = el as? String else { continue }
+                    pts.append(contentsOf: parsePairString(s))
+                }
+                if !pts.isEmpty { return pts }
             }
-            return pts
+        } else if let s = raw as? String, !s.isEmpty {
+            // 兼容 "lat,lon;lat,lon"、"lat,lon|lat,lon"，或整段 JSON 数组字符串
+            if let data = s.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) {
+                return parsePoints(obj)
+            }
+            return parsePairString(s)
+        } else if let dict = raw as? [String: Any] {
+            // 嵌套一层：{data:[...]} / {list:[...]}
+            for k in ["data", "list", "points", "rows", "items"] {
+                if let inner = dict[k] {
+                    let pts = parsePoints(inner)
+                    if !pts.isEmpty { return pts }
+                }
+            }
+            // 单个点
+            if let p = point(from: dict) { return [p] }
+            return []
         }
 
         guard !dicts.isEmpty else { return [] }
-        return dicts.compactMap { d -> TrackPoint? in
-            let lat = number(in: d, keys: ["latitude", "lat", "gpsLatitude", "LAT"])
-            let lon = number(in: d, keys: ["longitude", "lon", "lng", "gpsLongitude", "LON"])
-            guard let lat, let lon else { return nil }
-            let ms: Int64? = {
-                if let v = number(in: d, keys: ["timeMs", "timestamp", "gpsTime"]) { return Int64(v) }
-                return nil
-            }()
-            let speed = number(in: d, keys: ["speed", "vehicleSpeed", "gpsSpeed"])
-            let p = TrackPoint(latitude: lat, longitude: lon, timeMs: ms, speed: speed)
-            return p.isValid ? p : nil
-        }
+        return dicts.compactMap { point(from: $0) }
     }
 
-    /// 起/终点坐标：兼容 startLat/startLon、startLatitude/startLongitude、startPoint 字典
+    /// 解析 "lat,lon;lat,lon" / "lat lon,lat lon" 形式的坐标串
+    private static func parsePairString(_ s: String) -> [TrackPoint] {
+        let separated = s.replacingOccurrences(of: "|", with: ";")
+            .components(separatedBy: ";")
+        var pts: [TrackPoint] = []
+        for pair in separated {
+            let trimmed = pair.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let nums = trimmed.components(separatedBy: ",")
+            guard nums.count >= 2,
+                  let lat = Double(nums[0].trimmingCharacters(in: .whitespaces)),
+                  let lon = Double(nums[1].trimmingCharacters(in: .whitespaces)) else { continue }
+            let p = TrackPoint(latitude: lat, longitude: lon)
+            if p.isValid { pts.append(p) }
+        }
+        return pts
+    }
+
+    /// 从字典里按多组键名提取一个轨迹点
+    private static func point(from d: [String: Any]) -> TrackPoint? {
+        let lat = number(in: d, keys: latKeys)
+        let lon = number(in: d, keys: lonKeys)
+        guard let lat, let lon else { return nil }
+        let ms: Int64? = {
+            if let v = number(in: d, keys: ["timeMs", "timestamp", "gpsTime", "time", "t"]) {
+                // 秒级时间戳换算成毫秒
+                return abs(v) < 1e11 ? Int64(v * 1000) : Int64(v)
+            }
+            return nil
+        }()
+        let speed = number(in: d, keys: ["speed", "vehicleSpeed", "gpsSpeed"])
+        let p = TrackPoint(latitude: lat, longitude: lon, timeMs: ms, speed: speed)
+        return p.isValid ? p : nil
+    }
+
+    /// 起/终点坐标：兼容多种键名、嵌套字典、以及起点地址对象里的经纬度
     private static func parseCoordinate(_ item: [String: Any], prefix: String) -> TrackPoint? {
-        let latKeys = ["\(prefix)Latitude", "\(prefix)Lat", "\(prefix)PointLat"]
-        let lonKeys = ["\(prefix)Longitude", "\(prefix)Lon", "\(prefix)Lng", "\(prefix)PointLon"]
+        let latKeys = ["\(prefix)Latitude", "\(prefix)Lat", "\(prefix)PointLat", "\(prefix)GpsLat", "\(prefix)Y"]
+        let lonKeys = ["\(prefix)Longitude", "\(prefix)Lon", "\(prefix)Lng", "\(prefix)PointLon", "\(prefix)GpsLon", "\(prefix)X"]
         if let lat = number(in: item, keys: latKeys), let lon = number(in: item, keys: lonKeys) {
             let p = TrackPoint(latitude: lat, longitude: lon)
             return p.isValid ? p : nil
         }
-        // 嵌套字典形式 startPoint:{lat,lon}
-        if let nested = item["\(prefix)Point"] as? [String: Any],
-           let lat = number(in: nested, keys: ["latitude", "lat"]),
-           let lon = number(in: nested, keys: ["longitude", "lon", "lng"]) {
-            let p = TrackPoint(latitude: lat, longitude: lon)
-            return p.isValid ? p : nil
+        // 嵌套字典形式 startPoint:{lat,lon} / startLocation / startAddress:{lat,lon}
+        for key in ["\(prefix)Point", "\(prefix)Location", "\(prefix)Address", "\(prefix)Gps"] {
+            if let nested = item[key] as? [String: Any],
+               let lat = number(in: nested, keys: Self.latKeys),
+               let lon = number(in: nested, keys: Self.lonKeys) {
+                let p = TrackPoint(latitude: lat, longitude: lon)
+                return p.isValid ? p : nil
+            }
         }
         return nil
     }

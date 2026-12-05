@@ -433,7 +433,7 @@ struct TripHistorySheet: View {
                     } else if let errorText {
                         EmptyStateView(systemImage: "exclamationmark.triangle", title: "加载失败", message: errorText)
                     } else if records.isEmpty {
-                        EmptyStateView(systemImage: "road.lanes", title: "暂无行程", message: "近 7 天的行程会显示在这里")
+                        EmptyStateView(systemImage: "road.lanes", title: "暂无行程", message: "近 30 天的行程会显示在这里")
                     } else {
                         ScrollView {
                             LazyVStack(spacing: 10) {
@@ -473,28 +473,32 @@ struct TripHistorySheet: View {
                                                 tripStat(title: "均速", value: record.avgSpeed.map { CarStatus.format($0) + " km/h" } ?? "--")
                                                 tripStat(title: "油耗", value: record.oil.map { CarStatus.format($0) + " L" } ?? "--")
                                             }
-                                            // 1.17.0：有轨迹点才能回放
-                                            if record.hasTrack {
-                                                Button {
-                                                    replayRecord = record
-                                                } label: {
-                                                    HStack(spacing: 5) {
-                                                        Image(systemName: "map.fill")
-                                                        Text("查看轨迹")
-                                                        Spacer()
+                                            // 1.17.1：每条行程都给「查看轨迹」入口（无逐点轨迹时用起终点定位）
+                                            Button {
+                                                replayRecord = record
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "map.fill")
+                                                    Text("查看轨迹")
+                                                    Spacer()
+                                                    if record.hasTrack {
                                                         Text("\(record.points.count) 个点")
                                                             .font(.system(size: 10))
                                                             .foregroundStyle(WebTheme.faint)
-                                                        Image(systemName: "chevron.right")
+                                                    } else {
+                                                        Text("起终点定位")
                                                             .font(.system(size: 10))
+                                                            .foregroundStyle(WebTheme.faint)
                                                     }
-                                                    .font(.system(size: 12, weight: .medium))
-                                                    .foregroundStyle(WebTheme.blue)
-                                                    .padding(.top, 6)
+                                                    Image(systemName: "chevron.right")
+                                                        .font(.system(size: 10))
                                                 }
-                                                .accessibilityLabel("查看行程轨迹回放")
-                                                Divider().background(WebTheme.border)
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(WebTheme.blue)
+                                                .padding(.top, 6)
                                             }
+                                            .accessibilityLabel("查看行程轨迹回放")
+                                            Divider().background(WebTheme.border)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     }
@@ -537,7 +541,7 @@ struct TripHistorySheet: View {
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.locale = Locale(identifier: "en_US_POSIX")
         let end = formatter.string(from: Date())
-        let start = formatter.string(from: Date().addingTimeInterval(-6 * 24 * 3600))
+        let start = formatter.string(from: Date().addingTimeInterval(-29 * 24 * 3600))
         do {
             let (token, updated) = try await AuthService.validAccessToken(for: credentials)
             SharedStore.saveCredentials(updated)

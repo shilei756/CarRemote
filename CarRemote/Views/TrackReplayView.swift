@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import CoreLocation
 import CarCore
 
 // =============================================================
@@ -144,20 +145,25 @@ struct TrackReplayView: View {
     @State private var progress: Double = 0
     @State private var isPlaying = false
     @State private var speed: Double = 1.0
+    /// 1.17.1：解析后的行程（无逐点轨迹时用起/终点坐标补一条两点线）
+    @State private var effectiveRecord: TripRecord?
+    @State private var isResolving = false
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
-    private var hasTrack: Bool { record.points.filter { $0.isValid }.count >= 2 }
+    private var hasTrack: Bool { (effectiveRecord?.points.filter { $0.isValid }.count ?? 0) >= 2 }
 
     var body: some View {
         NavStack {
             ZStack {
                 WebConsoleBackground()
-                if !hasTrack {
-                    EmptyStateView(systemImage: "map", title: "暂无轨迹点",
-                                   message: "这段行程车联网未上报经纬度，无法绘制路径")
-                } else {
+                if isResolving {
+                    VStack(spacing: 12) {
+                        ProgressView().tint(WebTheme.blue)
+                        Text("正在定位起终点…").font(.system(size: 13)).foregroundStyle(WebTheme.muted)
+                    }
+                } else if let resolved = effectiveRecord, resolved.points.filter({ $0.isValid }).count >= 2 {
                     VStack(spacing: 0) {
-                        AmapTrackMapView(record: record, progress: progress)
+                        AmapTrackMapView(record: resolved, progress: progress)
                             .frame(maxHeight: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .padding(.horizontal, 14)
@@ -167,6 +173,9 @@ struct TrackReplayView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 16)
                     }
+                } else {
+                    EmptyStateView(systemImage: "map", title: "暂无可定位坐标",
+                                   message: "这段行程车联网未上报经纬度，起终点地址也无法定位")
                 }
             }
             .inlineTitle("轨迹回放 · 高德")
@@ -183,8 +192,86 @@ struct TrackReplayView: View {
                     isPlaying = false
                 }
             }
-            .onAppear { progress = 0; isPlaying = true }
+            .onAppear {
+                progress = 0
+                isPlaying = true
+                prepare()
+            }
             .onDisappear { isPlaying = false }
+        }
+    }
+
+    /// 1.17.1：优先用车联网逐点轨迹；没有则用起终点坐标连两点线；
+    /// 连坐标都没有则用 CLGeocoder 按地址定位（系统级，无需 Key）。
+    private func prepare() {
+        var pts = record.points.filter { $0.isValid }
+        var start = record.startCoordinate
+        var end = record.endCoordinate
+
+        if pts.count >= 2 {
+            effectiveRecord = TripRecord(
+                drivingHistoryId: record.drivingHistoryId,
+                startTime: record.startTime, endTime: record.endTime,
+                startAddress: record.startAddress, endAddress: record.endAddress,
+                mileage: record.mileage, spendTime: record.spendTime, avgSpeed: record.avgSpeed, oil: record.oil,
+                points: pts, startCoordinate: start ?? pts.first, endCoordinate: end ?? pts.last
+            )
+            return
+        }
+
+        // 起终点坐标缺失 → 地理编码补
+        isResolving = true
+        Task {
+            var s = start
+            var e = end
+            if s == nil { s = await Self.geocode(record.startAddress) }
+            if e == nil { e = await Self.geocode(record.endAddress) }
+            let resolvedS = s
+            let resolvedE = e
+            let finalPts: [TrackPoint] = {
+                if pts.count >= 2 { return pts }
+                var arr = pts
+                if let p = resolvedS { arr.append(p) }
+                if let p = resolvedE, p != resolvedS { arr.append(p) }
+                return arr
+            }()
+            await MainActor.run {
+                self.isResolving = false
+                if finalPts.count >= 2 {
+                    self.effectiveRecord = TripRecord(
+                        drivingHistoryId: record.drivingHistoryId,
+                        startTime: record.startTime, endTime: record.endTime,
+                        startAddress: record.startAddress, endAddress: record.endAddress,
+                        mileage: record.mileage, spendTime: record.spendTime, avgSpeed: record.avgSpeed, oil: record.oil,
+                        points: finalPts, startCoordinate: resolvedS, endCoordinate: resolvedE
+                    )
+                } else {
+                    self.isPlaying = false
+                }
+            }
+        }
+    }
+
+    /// CLGeocoder 把中文地址转成 GCJ-02 附近的坐标（系统定位无需 Key）。
+    private static func geocode(_ address: String) async -> TrackPoint? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "--" else { return nil }
+        // 去掉括号里的补充描述，提高中文地址解析命中率
+        var clean = trimmed
+        if let l = clean.range(of: "(") { clean = String(clean[..<l.lowerBound]) }
+        if let l = clean.range(of: "（") { clean = String(clean[..<l.lowerBound]) }
+        clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+
+        return await withCheckedContinuation { cont in
+            CLGeocoder().geocodeAddressString(clean) { marks, _ in
+                if let coord = marks?.first?.location?.coordinate,
+                   coord.latitude.isFinite, coord.longitude.isFinite {
+                    cont.resume(returning: TrackPoint(latitude: coord.latitude, longitude: coord.longitude))
+                } else {
+                    cont.resume(returning: nil)
+                }
+            }
         }
     }
 
