@@ -390,6 +390,49 @@ public enum HistoryService {
             carId: carId, tripId: drivingHistoryId, entries: entries)
     }
 
+    /// 1.18.1 诊断：把「我的行程」列表接口 `/app2/api/driving` 的第一条原始记录 dump 出来，
+    /// 用来确认车机上传的起终点经纬度到底藏在哪个字段、是什么坐标系。
+    /// 之前只诊断了官方轨迹接口(code:7)，没看过行程列表接口本身。
+    public static func diagnoseTripRaw(carId: String, accessToken: String,
+                                       startDate: String, endDate: String) async -> String {
+        guard var components = URLComponents(string: APIConfig.iovBaseURL + "/driving") else {
+            return "URL 构造失败"
+        }
+        components.queryItems = [
+            URLQueryItem(name: "carId", value: carId),
+            URLQueryItem(name: "startDate", value: startDate),
+            URLQueryItem(name: "endDate", value: endDate),
+            URLQueryItem(name: "toast", value: "false"),
+            URLQueryItem(name: "token", value: accessToken),
+            URLQueryItem(name: "isNev", value: "0"),
+            URLQueryItem(name: "deviceId", value: "00000000-5768-bcb8-ffff-ffffef05ac4a")
+        ]
+        var req = URLRequest(url: components.url!)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 15
+        APIClient.changanHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let full = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            var out = "HTTP \(status) · 共 \(full.count) 字符\n"
+            // 尽量只截取 data 数组第一条，避免太长
+            if let obj = try? JSONSerialization.jsonObject(with: data),
+               let dict = obj as? [String: Any],
+               let arr = dict["data"] as? [[String: Any]],
+               let first = arr.first,
+               let pretty = try? JSONSerialization.data(withJSONObject: first, options: [.prettyPrinted]) {
+                out += "第一条行程原始字段：\n"
+                out += String(data: pretty, encoding: .utf8) ?? ""
+            } else {
+                out += String(full.prefix(3000))
+            }
+            return out
+        } catch {
+            return "请求失败: \(error.localizedDescription)"
+        }
+    }
+
     /// 从官方轨迹接口的各种返回结构里提取坐标点。
     public static func extractOfficialPoints(_ object: Any?) -> [TrackPoint] {
         guard let object else { return [] }
@@ -558,24 +601,82 @@ public enum HistoryService {
         return p.isValid ? p : nil
     }
 
-    /// 起/终点坐标：兼容多种键名、嵌套字典、以及起点地址对象里的经纬度
+    /// 1.18.1 起/终点坐标：递归扫描整个行程对象，抓出带 start/end 语义的经纬度对。
+    /// 车机上传的坐标字段名各版本差异极大（startLatitude / startPoint.lat /
+    /// startAddress.gpsLatitude / departureLat / fromLat …），固定键名猜不全。
+    /// 这里深度遍历所有层级的字典，把「键名含 sem 语义 + 值是合法中国境内经纬度」的点收齐。
     private static func parseCoordinate(_ item: [String: Any], prefix: String) -> TrackPoint? {
-        let latKeys = ["\(prefix)Latitude", "\(prefix)Lat", "\(prefix)PointLat", "\(prefix)GpsLat", "\(prefix)Y"]
-        let lonKeys = ["\(prefix)Longitude", "\(prefix)Lon", "\(prefix)Lng", "\(prefix)PointLon", "\(prefix)GpsLon", "\(prefix)X"]
-        if let lat = number(in: item, keys: latKeys), let lon = number(in: item, keys: lonKeys) {
-            let p = TrackPoint(latitude: lat, longitude: lon)
-            return p.isValid ? p : nil
-        }
-        // 嵌套字典形式 startPoint:{lat,lon} / startLocation / startAddress:{lat,lon}
-        for key in ["\(prefix)Point", "\(prefix)Location", "\(prefix)Address", "\(prefix)Gps"] {
-            if let nested = item[key] as? [String: Any],
-               let lat = number(in: nested, keys: Self.latKeys),
-               let lon = number(in: nested, keys: Self.lonKeys) {
-                let p = TrackPoint(latitude: lat, longitude: lon)
-                return p.isValid ? p : nil
+        let isStart = (prefix == "start")
+        let semantic: (String) -> Bool = { key in
+            let k = key.lowercased()
+            if isStart {
+                return k.contains("start") || k.contains("depart") || k.contains("from") ||
+                       k.contains("begin") || k.contains("origin") || k.contains("saddress")
+            } else {
+                return k.contains("end") || k.contains("arriv") || k.contains("to") ||
+                       k.contains("dest") || k.contains("finish") || k.contains("eaddress")
             }
         }
-        return nil
+        var found: [TrackPoint] = []
+        collectCoordinates(from: item, path: "", semantic: semantic, into: &found, depth: 0)
+        // 取第一个合法点（递归已按语义优先排序）
+        return found.first
+    }
+
+    /// 递归收集坐标：优先语义匹配的分支；经纬度须落在中国大陆合理范围。
+    private static func collectCoordinates(from value: Any, path: String,
+                                           semantic: (String) -> Bool,
+                                           into result: inout [TrackPoint], depth: Int) {
+        guard depth < 6 else { return }
+        if let dict = value as? [String: Any] {
+            // 先看这个字典自身能否组成一个经纬度对
+            if let p = coordinatePair(in: dict) {
+                result.append(p)
+                return
+            }
+            // 语义匹配的键优先递归
+            let sorted = dict.keys.sorted { a, b in
+                let sa = semantic(a), sb = semantic(b)
+                if sa != sb { return sa }
+                return a < b
+            }
+            for key in sorted {
+                if let child = dict[key] {
+                    collectCoordinates(from: child, path: path + "/" + key,
+                                       semantic: semantic, into: &result, depth: depth + 1)
+                }
+            }
+        } else if let arr = value as? [Any] {
+            for child in arr {
+                collectCoordinates(from: child, path: path, semantic: semantic,
+                                   into: &result, depth: depth + 1)
+            }
+        }
+    }
+
+    /// 从一个字典里识别经纬度：键名含 lat/y 与 lon/lng/x，值在中国范围内
+    private static func coordinatePair(in dict: [String: Any]) -> TrackPoint? {
+        var lat: Double?
+        var lon: Double?
+        for (k, v) in dict {
+            let key = k.lowercased()
+            let num: Double? = {
+                if let n = v as? NSNumber { return n.doubleValue }
+                if let d = v as? Double { return d }
+                if let i = v as? Int { return Double(i) }
+                if let s = v as? String, let d = Double(s) { return d }
+                return nil
+            }()
+            guard let num else { continue }
+            if lat == nil, key.contains("lat") || key == "y" {
+                if num >= 3 && num <= 54 { lat = num }
+            } else if lon == nil, key.contains("lon") || key.contains("lng") || key == "x" {
+                if num >= 73 && num <= 135 { lon = num }
+            }
+        }
+        guard let lat, let lon else { return nil }
+        let p = TrackPoint(latitude: lat, longitude: lon)
+        return p.isValid ? p : nil
     }
 
     private static func number(in dict: [String: Any], keys: [String]) -> Double? {

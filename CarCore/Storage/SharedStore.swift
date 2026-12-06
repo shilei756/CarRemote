@@ -1496,10 +1496,49 @@ public enum SharedStore {
         let samples = loadGpsSamples()
             .filter { $0.timeMs >= Int64(from) && $0.timeMs <= Int64(to) && $0.speedKmh >= threshold }
             .sorted { $0.timeMs < $1.timeMs }
+        // 1.18.1：CLLocation 返回 WGS-84，高德底图是 GCJ-02，国内相差约 500 米。
+        // 地址地理编码(MKLocalSearch)的结果是否转换争议大(1.17.4 已撤销)，但本地 GPS
+        // 原始采样点是确定的 WGS-84，必须转成 GCJ-02 才能画到高德上，否则整体偏移。
         return samples.map {
-            TrackPoint(latitude: $0.latitude, longitude: $0.longitude,
-                       timeMs: $0.timeMs, speed: $0.speedKmh)
+            let (lat, lon) = wgs84ToGCJ02(lat: $0.latitude, lon: $0.longitude)
+            return TrackPoint(latitude: lat, longitude: lon,
+                              timeMs: $0.timeMs, speed: $0.speedKmh)
         }
+    }
+
+    // MARK: - WGS-84 → GCJ-02（标准算法，火星坐标偏移）
+    private static let gcjA = 6378245.0
+    private static let gcjEE = 0.00669342162296594323
+    private static let gcjPi = 3.14159265358979323846
+
+    private static func outOfChina(lat: Double, lon: Double) -> Bool {
+        lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
+    }
+    private static func transformLat(_ x: Double, _ y: Double) -> Double {
+        var r = -100.0 + 2.0*x + 3.0*y + 0.2*y*y + 0.1*x*y + 0.2*sqrt(abs(x))
+        r += (20.0*sin(6.0*x*gcjPi) + 20.0*sin(2.0*x*gcjPi)) * 2.0/3.0
+        r += (20.0*sin(y*gcjPi) + 40.0*sin(y/3.0*gcjPi)) * 2.0/3.0
+        r += (160.0*sin(y/12.0*gcjPi) + 320*sin(y*gcjPi/30.0)) * 2.0/3.0
+        return r
+    }
+    private static func transformLon(_ x: Double, _ y: Double) -> Double {
+        var r = 300.0 + x + 2.0*y + 0.1*x*x + 0.1*x*y + 0.1*sqrt(abs(x))
+        r += (20.0*sin(6.0*x*gcjPi) + 20.0*sin(2.0*x*gcjPi)) * 2.0/3.0
+        r += (20.0*sin(x*gcjPi) + 40.0*sin(x/3.0*gcjPi)) * 2.0/3.0
+        r += (150.0*sin(x/12.0*gcjPi) + 300.0*sin(x/30.0*gcjPi)) * 2.0/3.0
+        return r
+    }
+    private static func wgs84ToGCJ02(lat: Double, lon: Double) -> (Double, Double) {
+        guard !outOfChina(lat: lat, lon: lon) else { return (lat, lon) }
+        var dLat = transformLat(lon - 105.0, lat - 35.0)
+        var dLon = transformLon(lon - 105.0, lat - 35.0)
+        let radLat = lat / 180.0 * gcjPi
+        var magic = sin(radLat)
+        magic = 1 - gcjEE * magic * magic
+        let sqrtMagic = sqrt(magic)
+        dLat = (dLat * 180.0) / ((gcjA * (1 - gcjEE)) / (magic * sqrtMagic) * gcjPi)
+        dLon = (dLon * 180.0) / (gcjA / sqrtMagic * cos(radLat) * gcjPi)
+        return (lat + dLat, lon + dLon)
     }
 
 }

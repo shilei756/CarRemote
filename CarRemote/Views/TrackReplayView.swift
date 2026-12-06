@@ -256,19 +256,26 @@ struct TrackReplayView: View {
             //       —— 绕过服务端 code:7「此车型不支持行车轨迹」，逛商场静止点已过滤
             //    ③ record 自带点
             var pts = official.filter { $0.isValid }
+            var usingLocal = false
             if pts.count < 2 {
                 let local = SharedStore.gpsTrackPoints(startTime: record.startTime,
                                                        endTime: record.endTime)
                 pts = local.filter { $0.isValid }
-                if pts.count >= 2 { trackSource = "手机记录轨迹" }
+                if pts.count >= 2 { trackSource = "手机记录轨迹"; usingLocal = true }
             }
             if pts.count < 2 {
                 pts = record.points.filter { $0.isValid }
             }
 
-            // 3) 起终点坐标：接口给的，或轨迹首尾
+            // 3) 起终点坐标：
+            //    · 本地 GPS 轨迹 → 直接用首尾点（同数据源/同 GCJ-02 坐标系，必与轨迹线重合）
+            //    · 官方/车机轨迹 → 用车机给的坐标，缺失再用轨迹首尾
             var start = record.startCoordinate
             var end = record.endCoordinate
+            if usingLocal {
+                start = pts.first
+                end = pts.last
+            }
 
             if pts.count >= 2 {
                 await MainActor.run {
@@ -380,6 +387,22 @@ struct TrackReplayView: View {
             report += "终点坐标: \(ge.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "解析失败")\n"
             report += "行程自带起点: \(record.startCoordinate.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "无")\n"
             report += "行程自带终点: \(record.endCoordinate.map { "\(String(format: "%.5f", $0.latitude)),\(String(format: "%.5f", $0.longitude))" } ?? "无")\n"
+            let localPts = SharedStore.gpsTrackPoints(startTime: record.startTime, endTime: record.endTime)
+            report += "本地GPS采样点: \(localPts.count) 个"
+            if let p = localPts.first {
+                report += " 首点 \(String(format: "%.5f", p.latitude)),\(String(format: "%.5f", p.longitude))"
+            }
+            report += "\n"
+
+            // 1.18.1：dump「我的行程」列表接口原始返回，确认车机上传的坐标字段与坐标系
+            if !carId.isEmpty {
+                report += "\n=== 行程列表接口原始返回（找车机坐标字段）===\n"
+                let s = String(record.startTime.prefix(10))
+                let e = String(record.endTime.prefix(10))
+                let raw = await HistoryService.diagnoseTripRaw(carId: carId, accessToken: token,
+                                                                startDate: s, endDate: e)
+                report += raw
+            }
 
             await MainActor.run {
                 self.diagnosticText = report
