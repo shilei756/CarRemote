@@ -1274,10 +1274,14 @@ public enum SharedStore {
     public static func loadWidgetCarImage(carStyle: String, wrap: String,
                                           wheel: String, caliper: String) -> Data? {
         let expect = "\(carStyle)|\(wrap)|\(wheel)|\(caliper)"
-        let meta = (containerFileData(widgetCarMetaKey)
-                    ?? allDefaults.compactMap({ $0.string(forKey: widgetCarMetaKey) }).first)
-            .flatMap { String(data: $0, encoding: .utf8) }
-            ?? allDefaults.compactMap({ $0.string(forKey: widgetCarMetaKey) }).first
+        // meta：容器文件是 Data，UserDefaults 是 String，分开解码后合并
+        var meta: String?
+        if let d = containerFileData(widgetCarMetaKey) {
+            meta = String(data: d, encoding: .utf8)
+        }
+        if meta == nil {
+            meta = allDefaults.compactMap({ $0.string(forKey: widgetCarMetaKey) }).first
+        }
         guard meta == expect else { return nil }
         return containerFileData(widgetCarImageKey)
             ?? allDefaults.compactMap({ $0.data(forKey: widgetCarImageKey) }).first
