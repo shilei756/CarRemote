@@ -52,7 +52,7 @@ final class PhotoLibraryViewController: UIViewController,
     private var limitedBanner: UIView?
 
     // 与 App 深色主题一致的底色
-    private let bg = UIColor(red: 0.055, green: 0.065, blue: 0.11, alpha: 1)
+    let bg = UIColor(red: 0.055, green: 0.065, blue: 0.11, alpha: 1)
     private let card = UIColor(red: 0.09, green: 0.10, blue: 0.16, alpha: 1)
     private let accent = UIColor(red: 0.20, green: 0.55, blue: 0.98, alpha: 1)
 
@@ -136,7 +136,7 @@ final class PhotoLibraryViewController: UIViewController,
 
     private func loadPhotos() {
         let opts = PHFetchOptions()
-        opts.sortOptions = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let result = PHAsset.fetchAssets(with: .image, options: opts)
         var arr: [PHAsset] = []
         arr.reserveCapacity(result.count)
@@ -189,9 +189,9 @@ final class PhotoLibraryViewController: UIViewController,
     }
 
     @objc private func openLimitedPicker() {
-        if #available(iOS 14, *) {
-            PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self)
-        }
+        // 有限照片访问下，直接跳系统设置里的照片权限页选「所有照片」，
+        // 比 presentLimitedLibraryPicker 在新旧 SDK 上更稳定（后者在部分 SDK 签名不同）。
+        openSettings()
     }
 
     private func showPermissionDenied() {

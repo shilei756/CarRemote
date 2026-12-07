@@ -26,6 +26,7 @@ import Foundation
 import RealityKit
 import UIKit
 import ImageIO
+import CarCore
 
 enum GLBCarModelLoader {
 
