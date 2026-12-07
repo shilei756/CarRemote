@@ -59,7 +59,7 @@ final class WidgetCarRenderer {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let model = Car3DView.buildCarModel(named: glb)
             DispatchQueue.main.async {
-                guard let self = self, let model = model else { self.finish(); return }
+                guard let self = self, let model = model else { self?.finish(); return }
                 guard view.attach(model) else { self.finish(); return }
                 view.setOrbit(azimuth: self.fixedAzimuth, elevation: self.fixedElevation, radius: 4.6)
                 view.layoutIfNeeded()
