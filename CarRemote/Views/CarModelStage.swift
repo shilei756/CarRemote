@@ -501,6 +501,9 @@ struct CarVisual3DStage: View {
     private enum StageMode { case threeD, twoD }
 
     @StateObject private var model = Car3DModelState()
+    /// 1.19.0：车皮/轮毂/刹车钳变更后递增，作为本地车模 Representable 的 id 一部分，
+    /// 触发重新解析 GLB 并把新涂装烘焙进材质（云端车模走 JS setWrap 实时切换）。
+    @State private var wrapRev = 0
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
@@ -586,7 +589,8 @@ struct CarVisual3DStage: View {
                             doorsAndWindows: doorsAndWindows,
                             lightsOn: model.lightsOn,
                             wheelsSpinning: model.wheelsSpinning,
-                            weather: carWeather
+                            weather: carWeather,
+                            carWrap: SharedStore.loadCarWrap()
                         )
                         .id("cloud3d-\(name)")
                         .accessibilityElement(children: .ignore)
@@ -604,7 +608,7 @@ struct CarVisual3DStage: View {
                                 // 舞台实例，本实例生命周期内 name 恒定，此 id 不再
                                 // 变化 → 绝不会在同一个 ARView 中途换 GLB。
                                 // 同模型车型切换只动相机与手势，不闪占位图。
-                                .id("car3d-\(name)")
+                                .id("car3d-\(name)-w\(wrapRev)")
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(accessibilityModelDescription)
                                 .opacity(model.isLoaded ? 1 : 0)
@@ -755,6 +759,11 @@ struct CarVisual3DStage: View {
             if minimalChrome && cockpitOverride {
                 model.setViewMode(.interior)
             }
+        }
+        // 1.19.0：车皮/轮毂/刹车钳变更 → 递增计数，强制本地车模重新解析 GLB
+        //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in
+            wrapRev &+= 1
         }
     }
 

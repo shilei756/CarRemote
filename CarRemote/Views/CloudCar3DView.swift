@@ -20,6 +20,8 @@ struct CloudCar3DView: UIViewRepresentable {
     let wheelsSpinning: Bool
     /// 1.15.7：手机实时天气 code（clear/cloudy/overcast/rain/snow），驱动车模天气场景
     let weather: String
+    /// 1.19.0：整车主题涂装 ID（factory / purple_cartoon / ...），为空则原厂
+    let carWrap: String
 
     // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
     private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
@@ -36,6 +38,7 @@ struct CloudCar3DView: UIViewRepresentable {
         weak var webView: WKWebView?
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
+        var lastWrap: String = "factory"
 
         /// 1.15.9：车模区拖动拦截手势的空回调。手势本体只用于「占用」拖动，
         /// cancelsTouchesInView=false 让触摸继续传给 JS 的 OrbitControls 旋转车模。
@@ -94,6 +97,15 @@ struct CloudCar3DView: UIViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        /// 1.19.0：切换整车主题涂装（不重载车模页面，直接调 JS setWrap）。
+        func setWrap(_ wrapId: String) {
+            lastWrap = wrapId
+            guard let webView else { return }
+            let js = "window.__pendingWrap='\(wrapId)';"
+                + "if(window.Car3D&&window.Car3D.ready)window.Car3D.setWrap(window.__pendingWrap);"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
         /// viewer.js 的车模 load 完成后会调用 window.onCar3DReady(code)。
         /// 页面脚本是串行异步注入的，didFinish 时 window.Car3D 还没定义，
         /// 所以必须挂这个钩子，在车模真正就绪时把缓存的车况+天气补发进去，
@@ -101,7 +113,8 @@ struct CloudCar3DView: UIViewRepresentable {
         private func installReadyHook(on webView: WKWebView) {
             let js = "window.onCar3DReady=function(){if(window.Car3D){"
                 + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
-                + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);}};"
+                + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);"
+                + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}};"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
@@ -112,6 +125,7 @@ struct CloudCar3DView: UIViewRepresentable {
             installReadyHook(on: webView)
             sync(lastState)
             setWeather(lastWeather)
+            setWrap(lastWrap)
         }
     }
 
@@ -123,6 +137,7 @@ struct CloudCar3DView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
         context.coordinator.lastWeather = weather
+        context.coordinator.lastWrap = carWrap.isEmpty ? "factory" : carWrap
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
@@ -162,6 +177,11 @@ struct CloudCar3DView: UIViewRepresentable {
         // 1.15.7：天气变化时实时切换场景（不重载车模页面）
         if context.coordinator.lastWeather != weather {
             context.coordinator.setWeather(weather)
+        }
+        // 1.19.0：车皮变化时实时切换涂装（不重载车模页面）
+        let desiredWrap = carWrap.isEmpty ? "factory" : carWrap
+        if context.coordinator.lastWrap != desiredWrap {
+            context.coordinator.setWrap(desiredWrap)
         }
     }
 

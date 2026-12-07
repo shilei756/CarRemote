@@ -1,53 +1,8 @@
 import SwiftUI
 import CarCore
-import PhotosUI
 
-// MARK: - 相册图片选择器（iOS 15+ 通用，用于自定义壁纸）
-
-/// 从系统相册选一张图片，通过 onPick 回传 UIImage（已切回主线程）。
-/// 用 PHPicker 而非 PhotosPicker 以兼容 iOS 15 部署目标。
-struct PhotoLibraryPicker: UIViewControllerRepresentable {
-    var onPick: (UIImage) -> Void
-    var onCancel: () -> Void
-    /// 1.18.3：选完/取消时通知 SwiftUI 关闭外层呈现，保证 isPresented 同步归位，
-    /// 避免 UIKit dismiss 与 SwiftUI binding 不同步导致下次点不开。
-    var onDismiss: () -> Void
-
-    func makeUIViewController(context: Context) -> PHPickerViewController {
-        var config = PHPickerConfiguration()
-        config.filter = .images
-        config.selectionLimit = 1
-        let picker = PHPickerViewController(configuration: config)
-        // 1.18.3：明确全屏呈现。嵌在 sheet 里时系统会把 PHPicker 降级成半屏
-        // pageSheet，内部 UICollectionView 的滚动/点击手势被外层 sheet 劫持 →
-        // 表现为「点不动照片也滑不动」。fullScreen 让它独占交互。
-        picker.modalPresentationStyle = .fullScreen
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ vc: PHPickerViewController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let parent: PhotoLibraryPicker
-        init(_ parent: PhotoLibraryPicker) { self.parent = parent }
-
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            // 由 SwiftUI 侧关闭（fullScreenCover / sheet 统一走 onDismiss）
-            parent.onDismiss()
-            guard let result = results.first else { parent.onCancel(); return }
-            result.itemProvider.loadObject(ofClass: UIImage.self) { object, _ in
-                if let image = object as? UIImage {
-                    DispatchQueue.main.async { self.parent.onPick(image) }
-                } else {
-                    DispatchQueue.main.async { self.parent.onCancel() }
-                }
-            }
-        }
-    }
-}
+// 相册选择器 PhotoLibraryPicker 已迁移到独立文件 PhotoLibraryPicker.swift，
+// 使用自研 Photos 框架 + UICollectionView 实现（彻底解决 PHPicker 有限权限下点不动的问题）。
 
 /// 把图片等比缩放到最大边不超过 maxSide，再压成 JPEG Data（控制壁纸体积）
 func downscaleToJPEG(_ image: UIImage, maxSide: CGFloat = 1280, quality: CGFloat = 0.82) -> Data? {

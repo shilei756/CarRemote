@@ -49,7 +49,11 @@ enum GLBCarModelLoader {
         }
         guard let url = resourceURL(named: res, ext: "glb"),
               let data = try? Data(contentsOf: url) else { return nil }
-        return build(from: data, tint: tint)
+        // 1.19.0：读取当前车皮/轮毂/刹车钳方案，一并烘焙进材质。
+        return build(from: data, tint: tint,
+                     wrapId: SharedStore.loadCarWrap(),
+                     wheelId: SharedStore.loadWheelStyle(),
+                     caliperId: SharedStore.loadCaliperColor())
     }
 
     static func resourceURL(named name: String, ext: String) -> URL? {
@@ -59,6 +63,13 @@ enum GLBCarModelLoader {
                 return u
             }
         }
+        return nil
+    }
+
+    /// 1.19.0：在指定子目录（含扁平化根目录）找资源，用于 Wraps 图案纹理。
+    static func resourceURL(named name: String, ext: String, subdirectory: String) -> URL? {
+        if let u = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: subdirectory) { return u }
+        if let u = Bundle.main.url(forResource: name, withExtension: ext) { return u }
         return nil
     }
 
@@ -93,7 +104,10 @@ enum GLBCarModelLoader {
 
     // MARK: - GLB 构建主流程
 
-    static func build(from data: Data, tint: SIMD4<Float>? = nil) -> RKCarModel? {
+    static func build(from data: Data, tint: SIMD4<Float>? = nil,
+                      wrapId: String = "factory",
+                      wheelId: String = "factory",
+                      caliperId: String = "factory") -> RKCarModel? {
         do {
             let (json, bin) = try parseGLB(data)
             guard let buffers = json["buffers"] as? [[String: Any]],
@@ -142,6 +156,21 @@ enum GLBCarModelLoader {
                 let bytes = bin.subdata(in: v.byteOffset..<(v.byteOffset + v.byteLength))
                 if let tex = makeTexture(from: bytes) { imageTextures[ti] = tex }
             }
+
+            // ---- 1.19.0 个性车皮：加载选中的整车主题涂装贴图（本地 Bundle）----
+            // 车身网格无 UV，纹理靠下面按世界坐标生成的投影 UV 采样；
+            // 云端 three.js 用同一张同名 png，两端外观一致。
+            // 贴图为「车身展开图」：上半部=俯视(车顶/引擎盖)，下半部=侧视(车门大图案)。
+            var wrapTexture: TextureResource? = nil
+            if let wrap = CarWrapStyle.wrap(for: wrapId), !wrap.textureName.isEmpty,
+               let wurl = resourceURL(named: wrap.textureName, ext: "png", subdirectory: "Wraps") {
+                wrapTexture = try? TextureResource.load(contentsOf: wurl)
+            }
+            // 车身世界坐标参考范围（12 款车模统一：车长沿 Z 轴 ±2.35，车头 +Z）
+            // 与云端 viewer.js 的归一化公式一致，保证两端图案落在车门/引擎盖相同位置。
+            let wrapZ: (min: Float, span: Float) = (-2.35, 4.70)
+            let wrapX: (min: Float, span: Float) = (-1.05, 2.10)
+            let wrapY: (min: Float, span: Float) = (-1.50, 4.70)
 
             // ---- 材质 ----
             var materials: [MatParams] = materialsJSON.map { m -> MatParams in
@@ -476,6 +505,36 @@ enum GLBCarModelLoader {
                     // 材质（含贴图缓存）
                     let matIdx = prim["material"] as? Int ?? 0
                     let params = matIdx < materials.count ? materials[matIdx] : MatParams()
+                    let matNameLower = params.name.lowercased()
+                    let isPaintForWrap = matNameLower.contains("carpaint")
+                        || matNameLower.contains("car_paint")
+                        || matNameLower.contains("redcarpaint")
+                        || matNameLower.contains("n_body")
+
+                    // 1.19.0 整车主题涂装 UV：车漆网格原本无 UV（只有 POSITION/NORMAL），
+                    // 按世界坐标做归一化三平面投影，与云端 viewer.js 同一公式。
+                    // positions[i] 已烘焙到铰链局部空间，须加回 frameT 才是世界坐标。
+                    // 贴图上半部(0.56~1.0)=俯视，下半部(0.04~0.50)=侧视；车头 +Z 在右。
+                    if isPaintForWrap, wrapTexture != nil, uvs == nil, let normals {
+                        var projected = [SIMD2<Float>](repeating: .zero, count: vc)
+                        for i in 0..<vc {
+                            let lp = positions[i]
+                            let wx = lp.x + frameT.x, wy = lp.y + frameT.y, wz = lp.z + frameT.z
+                            let n = normals[i]
+                            let ax = abs(n.x), ay = abs(n.y), az = abs(n.z)
+                            let uz = min(max((wz - wrapZ.min) / wrapZ.span, 0), 1)  // 0=车尾 1=车头
+                            let ux = min(max((wx - wrapX.min) / wrapX.span, 0), 1)  // 0=左 1=右
+                            let uy = min(max((wy - wrapY.min) / wrapY.span, 0), 1)  // 0=车底 1=车顶
+                            var u: Float, vv: Float
+                            if ay >= ax && ay >= az {          // 朝上/下：俯视
+                                u = uz; vv = 0.56 + ux * 0.42
+                            } else {                            // 侧视/前后
+                                u = uz; vv = 0.04 + uy * 0.46
+                            }
+                            projected[i] = SIMD2<Float>(u, vv)
+                        }
+                        uvs = projected
+                    }
                     // 材质层的第二道保险 —— 名字含 LOn 的自发光灯材质一律不渲染
                     //（大灯/日行灯/示宽灯/尾灯/刹车灯/门迎宾灯）。1.11.2 起两版本统一生效。
                     if params.name.contains("LOn") { continue }
@@ -502,12 +561,16 @@ enum GLBCarModelLoader {
                     let isWheel = false
                     let isInterior = false
                     #endif
-                    let matKey = matIdx * 4 + (isWheel ? 2 : 0) + (isInterior ? 1 : 0)
+                    // 1.19.0：车皮材质额外区分（车漆套膜 / 轮毂套配色），纳入缓存键
+                    let paintForWrap = isPaintForWrap && wrapTexture != nil
+                    let matKey = matIdx * 16 + (isWheel ? 4 : 0) + (isInterior ? 2 : 0) + (paintForWrap ? 1 : 0)
                     let mat: PhysicallyBasedMaterial
                     if let cached = materialCache[matKey] { mat = cached }
                     else {
                         mat = makeMaterial(params, textures: imageTextures, tint: tint,
-                                           isWheel: isWheel, isInterior: isInterior)
+                                           isWheel: isWheel, isInterior: isInterior,
+                                           paintWrap: paintForWrap ? wrapTexture : nil,
+                                           wheelStyle: isWheel ? wheelId : "factory")
                         materialCache[matKey] = mat
                     }
 
@@ -855,7 +918,9 @@ enum GLBCarModelLoader {
                                      textures: [Int: TextureResource],
                                      tint: SIMD4<Float>? = nil,
                                      isWheel: Bool = false,
-                                     isInterior: Bool = false) -> PhysicallyBasedMaterial {
+                                     isInterior: Bool = false,
+                                     paintWrap: TextureResource? = nil,
+                                     wheelStyle: String = "factory") -> PhysicallyBasedMaterial {
         var m = PhysicallyBasedMaterial()
         var c = p.baseColor
         let lowerName = p.name.lowercased()
@@ -941,6 +1006,22 @@ enum GLBCarModelLoader {
         #endif
         if let ti = p.textureIndex, let tex = textures[ti] {
             m.baseColor.texture = .init(tex)
+        }
+        // 1.19.0 个性车皮：车漆换成图案膜。tint 归一为白，让图案原色完整显示；
+        // 清漆层保留（改色膜也有光泽）。UV 由上游按世界坐标投影生成。
+        if let wrap = paintWrap {
+            m.baseColor = .init(tint: UIColor.white)
+            m.baseColor.texture = .init(wrap)
+            m.metallic = .init(floatLiteral: 0.12)
+            m.roughness = .init(floatLiteral: 0.32)
+            m.clearcoat = 0.85
+            m.clearcoatRoughness = 0.08
+        }
+        // 1.19.0 轮毂配色：灰度轮毂贴图乘一层目标 tint。原厂则不改。
+        // PhysicallyBasedMaterial 的最终色 = tint × texture，灰度贴图保留明暗，tint 决定色调。
+        if isWheel, let wheel = CarWrapStyle.wheels.first(where: { $0.id == wheelStyle }),
+           let wt = wheel.tint, wheel.id != "factory" {
+            m.baseColor.tint = wt
         }
         if p.alphaMode == "BLEND" {
             m.blending = .transparent(opacity: 1.0)

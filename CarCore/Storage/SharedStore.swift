@@ -797,6 +797,10 @@ public enum SharedStore {
         static let mythTheme = "carremote.mythTheme"
         static let customCarName = "carremote.customCarName"
         static let customWallpaper = "carremote.customWallpaper"
+        /// 1.19.0 个性车皮：车身膜 / 轮毂 / 刹车钳
+        static let carWrap = "carremote.carWrap"
+        static let wheelStyle = "carremote.wheelStyle"
+        static let caliperColor = "carremote.caliperColor"
         static let vehicleAlertSince = "carremote.vehicleAlertSince"
         static let vehicleAlertReasons = "carremote.vehicleAlertReasons"
         /// 1.17.0：手机 GPS 兜底轨迹（车联网无 points 时使用）
@@ -1246,6 +1250,38 @@ public enum SharedStore {
     }
     /// 自定义壁纸变化（新增/移除）后发出，供所有 WebConsoleBackground 实例重读。
     public static let didChangeCustomWallpaper = Notification.Name("carremote.didChangeCustomWallpaper")
+
+    // MARK: - 1.19.0 个性车皮（车身改色膜 / 轮毂 / 刹车钳）
+    /// 车皮 id："factory"=原厂；"purple_cartoon"/"anime_sky"/...=10 款整车主题涂装。
+    /// 存在 CarCore 框架，本地 RealityKit 与云端 three.js 都读同一个值，保证两端一致。
+    public static func loadCarWrap() -> String {
+        allDefaults.compactMap({ $0.string(forKey: Key.carWrap) }).first(where: { !$0.isEmpty })
+            ?? "factory"
+    }
+    public static func saveCarWrap(_ id: String) {
+        allDefaults.forEach { $0.set(id, forKey: Key.carWrap) }
+        NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
+    }
+    /// 轮毂颜色 id："factory" / "gunmetal" / "glossblack" / "gold" / "silver" / "bronze"
+    public static func loadWheelStyle() -> String {
+        allDefaults.compactMap({ $0.string(forKey: Key.wheelStyle) }).first(where: { !$0.isEmpty })
+            ?? "factory"
+    }
+    public static func saveWheelStyle(_ id: String) {
+        allDefaults.forEach { $0.set(id, forKey: Key.wheelStyle) }
+        NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
+    }
+    /// 刹车钳颜色（含贴花显示开关）："factory"/"red"/"yellow"/"blue"/"green"/"orange"
+    public static func loadCaliperColor() -> String {
+        allDefaults.compactMap({ $0.string(forKey: Key.caliperColor) }).first(where: { !$0.isEmpty })
+            ?? "factory"
+    }
+    public static func saveCaliperColor(_ id: String) {
+        allDefaults.forEach { $0.set(id, forKey: Key.caliperColor) }
+        NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
+    }
+    /// 车皮/轮毂/刹车钳任一变化后发出，车模舞台重读并重建车模。
+    public static let didChangeCarWrap = Notification.Name("carremote.didChangeCarWrap")
 
     public static func loadAppTheme() -> AppTheme {
         // 多组遍历（重签环境下默认组可能失效，对齐其它设置的读取方式）

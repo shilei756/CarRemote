@@ -13,6 +13,7 @@ public enum MoreTool: String, Codable, CaseIterable, Sendable {
     case panorama           // 360 全景
     case maintenance        // 智能维保
     case wallpaper          // 背景壁纸
+    case carWrap            // 个性车皮（整车涂装/轮毂/刹车钳）
     case customize          // 自定义布局（入口，排在最后）
     case whitelist          // 白名单管理（仅管理员）
 
@@ -27,6 +28,7 @@ public enum MoreTool: String, Codable, CaseIterable, Sendable {
         case .panorama: return "360全景"
         case .maintenance: return "智能维保"
         case .wallpaper: return "背景壁纸"
+        case .carWrap: return "个性车皮"
         case .customize: return "自定义"
         case .whitelist: return "白名单管理"
         }
@@ -43,6 +45,7 @@ public enum MoreTool: String, Codable, CaseIterable, Sendable {
         case .panorama: return "camera.rotate"
         case .maintenance: return "wrench.and.screwdriver"
         case .wallpaper: return "photo.on.rectangle.angled"
+        case .carWrap: return "car.fill"
         case .customize: return "slider.horizontal.3"
         case .whitelist: return "person.2.shield"
         }
@@ -60,6 +63,7 @@ public enum MoreTool: String, Codable, CaseIterable, Sendable {
         case .panorama: return 0x22c55e
         case .maintenance: return 0xea580c
         case .wallpaper: return 0xdb2777
+        case .carWrap: return 0x8b5cf6
         case .customize: return 0x64748b
         case .whitelist: return 0xef4444
         }
@@ -69,7 +73,7 @@ public enum MoreTool: String, Codable, CaseIterable, Sendable {
     public static let defaultOrder: [MoreTool] = [
         .refreshStatus, .history, .messages, .trips,
         .acActivate, .vehicleStatus, .panorama, .maintenance,
-        .wallpaper, .customize
+        .wallpaper, .carWrap, .customize
     ]
 
     /// 可参与自定义排序的项

@@ -39,6 +39,8 @@
 	</array>
 <key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>从相册选择一张图片作为控车界面背景壁纸（仅在你主动选择时读取）。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>保存 360 全景照片到相册时使用</string>
 	<key>NSLocalNetworkUsageDescription</key>

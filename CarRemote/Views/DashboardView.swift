@@ -58,6 +58,8 @@ struct DashboardView: View {
     }
 
     @State private var showWallpaperSheet = false
+    /// 1.19.0：个性车皮 sheet
+    @State private var showCarWrapSheet = false
     @State private var showNearbyCommunication = false
     @State private var showNameEditor = false
     @State private var nameDraft = ""
@@ -1045,6 +1047,11 @@ struct DashboardView: View {
             WallpaperSheet()
                 .environmentObject(appState)
         }
+        .sheet(isPresented: $showCarWrapSheet) {
+            NavStack {
+                CarWrapView()
+            }
+        }
         .sheet(isPresented: $viewModel.showLayoutEditor) {
             LayoutEditorSheet(viewModel: viewModel)
         }
@@ -1158,6 +1165,8 @@ struct DashboardView: View {
             TabRouter.shared.select(.maintenance)
         case .wallpaper:
             showWallpaperSheet = true
+        case .carWrap:
+            showCarWrapSheet = true
         case .customize:
             viewModel.showLayoutEditor = true
         case .whitelist:
