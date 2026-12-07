@@ -9,12 +9,19 @@ import PhotosUI
 struct PhotoLibraryPicker: UIViewControllerRepresentable {
     var onPick: (UIImage) -> Void
     var onCancel: () -> Void
+    /// 1.18.3：选完/取消时通知 SwiftUI 关闭外层呈现，保证 isPresented 同步归位，
+    /// 避免 UIKit dismiss 与 SwiftUI binding 不同步导致下次点不开。
+    var onDismiss: () -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration()
         config.filter = .images
         config.selectionLimit = 1
         let picker = PHPickerViewController(configuration: config)
+        // 1.18.3：明确全屏呈现。嵌在 sheet 里时系统会把 PHPicker 降级成半屏
+        // pageSheet，内部 UICollectionView 的滚动/点击手势被外层 sheet 劫持 →
+        // 表现为「点不动照片也滑不动」。fullScreen 让它独占交互。
+        picker.modalPresentationStyle = .fullScreen
         picker.delegate = context.coordinator
         return picker
     }
@@ -28,7 +35,8 @@ struct PhotoLibraryPicker: UIViewControllerRepresentable {
         init(_ parent: PhotoLibraryPicker) { self.parent = parent }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            picker.dismiss(animated: true)
+            // 由 SwiftUI 侧关闭（fullScreenCover / sheet 统一走 onDismiss）
+            parent.onDismiss()
             guard let result = results.first else { parent.onCancel(); return }
             result.itemProvider.loadObject(ofClass: UIImage.self) { object, _ in
                 if let image = object as? UIImage {
@@ -678,7 +686,10 @@ struct WallpaperSheet: View {
             let access = await MythService.check(phone: phone)
             mythAllowed = access.allowed
         }
-        .sheet(isPresented: $showImagePicker) {
+        // 1.18.3：相册改为 fullScreenCover 全屏呈现。
+        // 壁纸页本身是 .sheet 弹出的，之前这里再用 .sheet 弹 PHPicker 会形成
+        // sheet-on-sheet，系统把相册降级为半屏卡片、手势被外层劫持 → 点不动滑不动。
+        .fullScreenCover(isPresented: $showImagePicker) {
             PhotoLibraryPicker(
                 onPick: { image in
                     if let data = downscaleToJPEG(image) {
@@ -686,8 +697,10 @@ struct WallpaperSheet: View {
                         hasCustomWallpaper = true
                     }
                 },
-                onCancel: { }
+                onCancel: { },
+                onDismiss: { showImagePicker = false }
             )
+            .background(WebTheme.bg0.ignoresSafeArea())
         }
     }
 
