@@ -84,6 +84,11 @@ final class Car3DModelState: ObservableObject {
         view.setViewMode(viewMode)
     }
 
+    /// 1.21：请求当前已挂载车模截图供桌面小组件读取（仅当车模在 window 上渲染时才有效）。
+    func captureWidgetCar() {
+        sceneView?.captureWidgetSnapshot()
+    }
+
     func ensureAttached(_ view: Car3DView) {
         guard !view.isRetired else { return }
         if sceneView !== view { attach(view) }
@@ -110,6 +115,11 @@ final class Car3DModelState: ObservableObject {
         if let model, view.attach(model) {
             attach(view)
             isLoaded = true
+            // 1.21：车模在 window 上渲染稳定后，切固定角度截图存 App Group 供桌面小组件读取。
+            // 离屏 ARView 无渲染帧，必须复用这个已挂载的真实车模。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak view] in
+                view?.captureWidgetSnapshot()
+            }
         } else {
             loadFailed = true
         }
@@ -764,8 +774,12 @@ struct CarVisual3DStage: View {
         //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
         .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in
             wrapRev &+= 1
-            // 1.20：车皮变化 → 后台离屏渲染当前车型+车皮图，供小组件/车况卡使用
+            // 1.21：换皮 → 用隐藏 window 离屏渲染当前车皮图（本地/云端模式都生效）
             WidgetCarRenderer.shared.requestRender()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didRequestWidgetCarCapture)) { _ in
+            // 回前台：若首页本地车模正挂在 window 上，切固定角度截图供小组件读取
+            model.captureWidgetCar()
         }
     }
 

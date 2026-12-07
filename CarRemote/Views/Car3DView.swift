@@ -1255,6 +1255,48 @@ public final class Car3DView: UIView {
         }
     }
 
+    /// 1.21 小组件车模（可靠版）：在「真正在 window 上渲染」的车模上调用。
+    /// 临时切到固定角度 → 等渲染 → 截图存 App Group → 恢复用户原来的相机。
+    /// 离屏 ARView 没有渲染帧，必须复用首页已挂载的车模，这是关键。
+    public func captureWidgetSnapshot() {
+        guard !isRetired, arView.window != nil else { return }
+        // 保存当前相机状态
+        let oldAz = orbitAzimuth, oldEl = orbitElevation, oldR = orbitRadius
+        let oldAuto = autoFrame
+        let oldMode = viewMode
+        // 固定角度（对齐旧 2D 小组件图的斜俯视侧视）
+        // 设 lastUserOrbitTime 为当前时间 → 自转自动暂停 5 秒，足够完成截图
+        lastUserOrbitTime = CACurrentMediaTime()
+        if viewMode != .exterior { viewMode = .exterior }
+        setOrbit(azimuth: 2.35, elevation: 0.52, radius: 4.6)
+        // 等两帧让 Metal 完成渲染再截图
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, !self.isRetired else { return }
+            self.arView.snapshot(saveToHDR: false) { [weak self] img in
+                guard let self else { return }
+                DispatchQueue.main.async {
+                    if let img, let png = img.pngData() {
+                        let s = SharedStore.loadSettings()
+                        SharedStore.saveWidgetCarImage(
+                            png,
+                            carStyle: s.carModelStyle.rawValue,
+                            wrap: SharedStore.loadCarWrap(),
+                            wheel: SharedStore.loadWheelStyle(),
+                            caliper: SharedStore.loadCaliperColor()
+                        )
+                    }
+                    // 恢复用户原视角
+                    self.orbitAzimuth = oldAz
+                    self.orbitElevation = oldEl
+                    self.orbitRadius = oldR
+                    self.autoFrame = oldAuto
+                    self.viewMode = oldMode
+                    self.applyOrbitCamera()
+                }
+            }
+        }
+    }
+
     public func clearModel() {
         partEntities.removeAll()
         windowEntities.removeAll()

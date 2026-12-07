@@ -1318,6 +1318,8 @@ public enum SharedStore {
     }
     /// 车皮/轮毂/刹车钳任一变化后发出，车模舞台重读并重建车模。
     public static let didChangeCarWrap = Notification.Name("carremote.didChangeCarWrap")
+    /// 1.21：请求首页真实车模截图存 App Group 供桌面小组件读取（回前台时发）。
+    public static let didRequestWidgetCarCapture = Notification.Name("carremote.didRequestWidgetCarCapture")
 
     public static func loadAppTheme() -> AppTheme {
         // 多组遍历（重签环境下默认组可能失效，对齐其它设置的读取方式）

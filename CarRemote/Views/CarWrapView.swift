@@ -1,10 +1,10 @@
 import SwiftUI
 import CarCore
 
-// MARK: - 1.20 个性车皮（经典赛道 + 个性潮流 + 轮毂 + 刹车钳）
+// MARK: - 1.21 个性车皮（真实赛道 + 动漫痛车 + 卡通个性 + 轮毂 + 刹车钳）
 /// 对标截图：纯色车身 + 车门/引擎盖大图案贴花。本地 RealityKit 与云端 three.js
 /// 共用 CarWrapStyle 定义与同名贴图，切换后两端车模同步更新。
-/// 1.20：三大块（车身/轮毂/卡钳）可折叠，车身内再分「经典赛道 / 个性潮流」。
+/// 1.21：三大块（车身/轮毂/卡钳）可折叠，车身内再分「真实赛道 / 动漫痛车 / 卡通个性」。
 struct CarWrapView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedWrap: String = SharedStore.loadCarWrap()
@@ -14,6 +14,7 @@ struct CarWrapView: View {
     // 折叠状态：默认展开车身，收起轮毂与卡钳，避免一屏太长不好找
     @State private var expandBody = true
     @State private var expandClassic = true
+    @State private var expandItasha = false
     @State private var expandTrendy = false
     @State private var expandWheel = false
     @State private var expandCaliper = false
@@ -30,17 +31,23 @@ struct CarWrapView: View {
                         .foregroundStyle(WebTheme.faint)
                 }
 
-                // 车身涂装（可折叠，内含两个子分组）
+                // 车身涂装（可折叠，内含三个子分组）
                 foldSection(title: "车身涂装", system: "car.fill",
-                            isExpanded: $expandBody, badge: "\(CarWrapStyle.classic.count + CarWrapStyle.trendy.count) 款") {
+                            isExpanded: $expandBody,
+                            badge: "\(CarWrapStyle.classic.count + CarWrapStyle.itasha.count + CarWrapStyle.trendy.count) 款") {
                     VStack(alignment: .leading, spacing: 12) {
-                        // 经典赛道子分组
-                        subSection(title: "经典赛道 · 真实赛车涂装", system: "flag.checkered",
+                        // 真实赛道子分组
+                        subSection(title: "真实赛道 · 赛车拉花+号码", system: "flag.checkered",
                                    isExpanded: $expandClassic) {
                             wrapGrid(CarWrapStyle.classic)
                         }
-                        // 个性潮流子分组
-                        subSection(title: "个性潮流 · 卡通图案", system: "sparkles",
+                        // 动漫痛车子分组
+                        subSection(title: "动漫痛车 · 车门角色彩绘", system: "paintbrush",
+                                   isExpanded: $expandItasha) {
+                            wrapGrid(CarWrapStyle.itasha)
+                        }
+                        // 卡通个性子分组
+                        subSection(title: "卡通个性 · 图案贴花", system: "sparkles",
                                    isExpanded: $expandTrendy) {
                             wrapGrid(CarWrapStyle.trendy)
                         }

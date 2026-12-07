@@ -43,8 +43,9 @@ struct CarRemoteApp: App {
                     DispatchQueue.main.async {
                         applyUIScale(CGFloat(SharedStore.loadSettings().uiScale))
                         VehicleAlertService.clearAppBadge()
-                        // 1.20：回前台刷新小组件车模图（带当前车皮）；内部限流避免频繁渲染
+                        // 1.21：回前台刷新小组件车模图（隐藏 window 离屏渲染，带当前车皮）
                         WidgetCarRenderer.shared.requestRender()
+                        NotificationCenter.default.post(name: SharedStore.didRequestWidgetCarCapture, object: nil)
                     }
                 }
                 // 1.9.0 #5：iOS 16 小组件按钮通过深链回 App 执行

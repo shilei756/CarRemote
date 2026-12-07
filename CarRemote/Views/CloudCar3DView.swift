@@ -28,7 +28,7 @@ struct CloudCar3DView: UIViewRepresentable {
     private static let shareCode = "65NAQRQKFS"
     /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
     /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261208b"
+    private static let assetVer = "20261208c"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
