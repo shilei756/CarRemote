@@ -395,8 +395,22 @@ struct WebConsoleBackground: View {
 
     init() {
         if let data = SharedStore.loadCustomWallpaper(), let img = UIImage(data: data) {
-            _customImage = State(initialValue: img)
+            _customImage = State(initialValue: Self.cappedImage(img))
         }
+    }
+
+    /// 1.18.2：位图解码后按屏幕物理尺寸封顶降采样。
+    /// 即使历史大图没被 downscale 压到位，也能杜绝超大位图参与渲染造成坐标系膨胀/内存飙升。
+    private static func cappedImage(_ img: UIImage) -> UIImage {
+        let maxSide = max(UIScreen.main.bounds.width, UIScreen.main.bounds.height) * UIScreen.main.scale * 2
+        let longest = max(img.size.width, img.size.height)
+        guard longest > maxSide, maxSide > 0 else { return img }
+        let scale = maxSide / longest
+        let target = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: target, format: format)
+        return renderer.image { _ in img.draw(in: CGRect(origin: .zero, size: target)) }
     }
 
     /// 壁纸铺满尺寸：界面缩放会把 window.bounds 放大到 屏幕/scale，
@@ -478,6 +492,15 @@ struct WebConsoleBackground: View {
             }
         }
         .ignoresSafeArea()
+        // 1.18.2：壁纸新增/移除后即时重读。此前只在 init 读一次，
+        // 用户在壁纸页选完图返回主页，背景仍是旧值 → 表现为「壁纸用不了」。
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCustomWallpaper)) { _ in
+            if let data = SharedStore.loadCustomWallpaper(), let img = UIImage(data: data) {
+                customImage = Self.cappedImage(img)
+            } else {
+                customImage = nil
+            }
+        }
     }
 }
 

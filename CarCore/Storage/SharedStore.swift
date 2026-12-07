@@ -1239,7 +1239,13 @@ public enum SharedStore {
     public static func saveCustomWallpaper(_ data: Data?) {
         writeContainerFile(data, forKey: Key.customWallpaper)
         allDefaults.forEach { $0.set(data, forKey: Key.customWallpaper) }
+        // 1.18.2：通知已挂载的 WebConsoleBackground 即时重读壁纸。
+        // 此前只在 init 里读一次到 @State，选完图存好了但当前显示的背景不刷新，
+        // 用户表现为「壁纸用不了」（要杀进程重进才生效）。
+        NotificationCenter.default.post(name: didChangeCustomWallpaper, object: nil)
     }
+    /// 自定义壁纸变化（新增/移除）后发出，供所有 WebConsoleBackground 实例重读。
+    public static let didChangeCustomWallpaper = Notification.Name("carremote.didChangeCustomWallpaper")
 
     public static func loadAppTheme() -> AppTheme {
         // 多组遍历（重签环境下默认组可能失效，对齐其它设置的读取方式）

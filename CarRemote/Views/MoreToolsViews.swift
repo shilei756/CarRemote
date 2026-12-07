@@ -649,16 +649,14 @@ struct WallpaperSheet: View {
     var body: some View {
         Group {
             if isPushed {
-                ZStack {
-                    WebConsoleBackground()
-                    ScrollView { options }
-                }
+                // 1.18.2：壁纸改为 .background 挂载，不参与 ZStack 布局计算，
+                // 老版本存下的大图不会再把这个页面撑开。
+                ScrollView { options }
+                    .background { WebConsoleBackground() }
             } else {
                 NavStack {
-                    ZStack {
-                        WebConsoleBackground()
-                        ScrollView { options }
-                    }
+                    ScrollView { options }
+                        .background { WebConsoleBackground() }
                     .inlineTitle("背景壁纸")
                     .toolbar {
                         ToolbarItem(placement: CompatToolbarPlacement.topTrailing) {
