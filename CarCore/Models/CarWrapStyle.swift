@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// 1.19.0 个性车皮：10 款带图案改色膜 + 轮毂配色 + 刹车钳配色。
+/// 1.20 个性车皮：原厂 + 20 款涂装（10 经典赛道 + 10 个性潮流）+ 轮毂 + 刹车钳。
 /// 定义放 CarCore，本地 RealityKit 车模、云端 three.js 车模、SwiftUI 选择页共用同一份，
 /// 保证 14 款车型两端渲染一致。
 public enum CarWrapStyle {
@@ -14,27 +14,46 @@ public enum CarWrapStyle {
         public let textureName: String
         /// 该膜的色调（贴图为灰度/图案，乘此色）；nil = 用贴图原色
         public let tintHex: UInt32?
-        public init(id: String, name: String, subtitle: String, textureName: String, tintHex: UInt32? = nil) {
+        /// 分组：0=经典赛道 1=个性潮流（原厂单独置顶）
+        public let group: Int
+        public init(id: String, name: String, subtitle: String, textureName: String,
+                    tintHex: UInt32? = nil, group: Int = 1) {
             self.id = id; self.name = name; self.subtitle = subtitle
-            self.textureName = textureName; self.tintHex = tintHex
+            self.textureName = textureName; self.tintHex = tintHex; self.group = group
         }
     }
 
-    /// 原厂 + 10 款整车主题涂装（对标截图：纯色车身 + 车门/引擎盖大图案贴花）。
-    /// 每款是「车身展开图」：上半部俯视拉花、下半部侧视大图案，两端共用同名 png。
-    public static let all: [Wrap] = [
-        Wrap(id: "factory", name: "原厂车漆", subtitle: "恢复车辆出厂颜色", textureName: "", tintHex: nil),
-        Wrap(id: "purple_cartoon", name: "紫粉卡通", subtitle: "紫色车身+可爱卡通，甜美个性", textureName: "purple_cartoon", tintHex: nil),
-        Wrap(id: "anime_sky", name: "二次元晴空", subtitle: "蓝天白云+彩虹，清新治愈", textureName: "anime_sky", tintHex: nil),
-        Wrap(id: "snowflake", name: "蓝白雪花", subtitle: "蓝色车身+雪花，冬日清爽", textureName: "snowflake", tintHex: nil),
-        Wrap(id: "green_sport", name: "墨绿运动", subtitle: "墨绿车身+运动拉花，战斗范", textureName: "green_sport", tintHex: nil),
-        Wrap(id: "red_gold", name: "黑红金纹", subtitle: "黑红拉花+金纹，霸气豪华", textureName: "red_gold", tintHex: nil),
-        Wrap(id: "cream_heart", name: "米色爱心", subtitle: "米色车身+彩色爱心，温柔可爱", textureName: "cream_heart", tintHex: nil),
-        Wrap(id: "bumblebee", name: "大黄蜂赛车", subtitle: "黄色车身+黑色赛车条纹", textureName: "bumblebee", tintHex: nil),
-        Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", tintHex: nil),
-        Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", tintHex: nil),
-        Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", tintHex: nil),
+    /// 原厂 + 10 款经典赛道涂装（真实赛车 livery：Gulf 海湾石油 / 马天尼 / 勒芒 / JPS…）
+    public static let classic: [Wrap] = [
+        Wrap(id: "gulf_oil", name: "海湾石油·Gulf", subtitle: "经典蓝橙双腰线，勒芒传奇涂装", textureName: "gulf_oil", group: 0),
+        Wrap(id: "martini", name: "马天尼·Martini", subtitle: "银灰车身+蓝红条纹，WRC 经典", textureName: "martini", group: 0),
+        Wrap(id: "porsche_green", name: "竞速绿·23号", subtitle: "绿色赛车+白色双条+号码", textureName: "porsche_green", group: 0),
+        Wrap(id: "lemans_blue", name: "勒芒·24号", subtitle: "米白车身+深蓝双条+法国旗", textureName: "lemans_blue", group: 0),
+        Wrap(id: "jps_gold", name: "JPS 黑金", subtitle: "黑金双线，经典 F1 莲花涂装", textureName: "jps_gold", group: 0),
+        Wrap(id: "nismo", name: "Nismo 竞速", subtitle: "白底红黑斜纹，JDM 战斗风", textureName: "nismo", group: 0),
+        Wrap(id: "amg_silver", name: "AMG 银箭", subtitle: "银色车身+红黑三色斜纹", textureName: "amg_silver", group: 0),
+        Wrap(id: "redbull", name: "红牛·Red Bull", subtitle: "深蓝车身+黄红腰线+牛角", textureName: "redbull", group: 0),
+        Wrap(id: "checker_flag", name: "格子旗·01号", subtitle: "黑白赛车格+号码，终点旗", textureName: "checker_flag", group: 0),
+        Wrap(id: "speed_yellow", name: "竞速黄·7号", subtitle: "荧光黄+黑格腰线，警示涂装", textureName: "speed_yellow", group: 0),
     ]
+
+    /// 原厂 + 10 款个性潮流涂装（卡通/星空/自然，对标截图大图案贴花）
+    public static let trendy: [Wrap] = [
+        Wrap(id: "factory", name: "原厂车漆", subtitle: "恢复车辆出厂颜色", textureName: "", group: 1),
+        Wrap(id: "purple_cartoon", name: "紫粉卡通", subtitle: "紫色车身+可爱卡通，甜美个性", textureName: "purple_cartoon", group: 1),
+        Wrap(id: "anime_sky", name: "二次元晴空", subtitle: "蓝天白云+彩虹，清新治愈", textureName: "anime_sky", group: 1),
+        Wrap(id: "snowflake", name: "蓝白雪花", subtitle: "蓝色车身+雪花，冬日清爽", textureName: "snowflake", group: 1),
+        Wrap(id: "green_sport", name: "墨绿运动", subtitle: "墨绿车身+运动拉花，战斗范", textureName: "green_sport", group: 1),
+        Wrap(id: "red_gold", name: "黑红金纹", subtitle: "黑红拉花+金纹，霸气豪华", textureName: "red_gold", group: 1),
+        Wrap(id: "cream_heart", name: "米色爱心", subtitle: "米色车身+彩色爱心，温柔可爱", textureName: "cream_heart", group: 1),
+        Wrap(id: "bumblebee", name: "大黄蜂赛车", subtitle: "黄色车身+黑色赛车条纹", textureName: "bumblebee", group: 1),
+        Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", group: 1),
+        Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", group: 1),
+        Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", group: 1),
+    ]
+
+    /// 全部涂装（经典在前、潮流在后），兼容旧调用
+    public static let all: [Wrap] = classic + trendy
 
     public static func wrap(for id: String) -> Wrap? { all.first { $0.id == id } }
 

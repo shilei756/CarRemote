@@ -1248,6 +1248,13 @@ public final class Car3DView: UIView {
         }
     }
 
+    /// 1.20 小组件车模：把当前 ARView 画面截成 PNG（供离屏渲染器存共享容器）。
+    public func snapshotForWidget(completion: @escaping (UIImage?) -> Void) {
+        arView.snapshot(saveToHDR: false) { img in
+            DispatchQueue.main.async { completion(img) }
+        }
+    }
+
     public func clearModel() {
         partEntities.removeAll()
         windowEntities.removeAll()

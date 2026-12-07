@@ -171,23 +171,35 @@ private struct QuickControlButtons: View {
     }
 }
 
-/// 实车图（跟随 App 里选的车型）
+/// 实车图（跟随 App 里选的车型 + 车皮）
 private struct WidgetCarImage: View {
     let style: CarModelStyle
     let isUnlocked: Bool
 
-    private var imageName: String {
-        style.sideImageName
+    private var imageName: String { style.sideImageName }
+
+    /// 1.20：主 App 用当前车型+车皮离屏渲染的图（存 App Group）；读不到回退原 2D 图。
+    private var wrappedImage: UIImage? {
+        guard let data = SharedStore.loadWidgetCarImage(
+            carStyle: style.rawValue,
+            wrap: SharedStore.loadCarWrap(),
+            wheel: SharedStore.loadWheelStyle(),
+            caliper: SharedStore.loadCaliperColor()
+        ) else { return nil }
+        return UIImage(data: data)
     }
 
     var body: some View {
         Group {
-            if UIImage(named: imageName) != nil {
+            if let img = wrappedImage {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else if UIImage(named: imageName) != nil {
                 Image(imageName)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
             } else {
-                // 资源缺失兜底：显示车型 SF 图标，避免小组件出现空白
                 Image(systemName: style.sfSymbol)
                     .resizable()
                     .aspectRatio(contentMode: .fit)

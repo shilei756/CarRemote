@@ -764,6 +764,8 @@ struct CarVisual3DStage: View {
         //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
         .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in
             wrapRev &+= 1
+            // 1.20：车皮变化 → 后台离屏渲染当前车型+车皮图，供小组件/车况卡使用
+            WidgetCarRenderer.shared.requestRender()
         }
     }
 

@@ -1251,8 +1251,40 @@ public enum SharedStore {
     /// 自定义壁纸变化（新增/移除）后发出，供所有 WebConsoleBackground 实例重读。
     public static let didChangeCustomWallpaper = Notification.Name("carremote.didChangeCustomWallpaper")
 
+    /// 1.20.0 小组件/车况卡用车模渲染图（带当前车皮）。
+    /// 主 App 离屏渲染后写入 App Group 容器；Widget 扩展从中读取。
+    /// 存 PNG data 到共享容器 + 同步记录签名的车皮/车型，读端据此判断是否需要回退原图。
+    private static let widgetCarImageKey = "widget_car_render"
+    private static let widgetCarMetaKey = "widget_car_render_meta"
+
+    /// 写入带车皮的车模渲染图（PNG）。meta 记录"车型+车皮+轮毂+卡钳"，读端比对避免展示过期图。
+    public static func saveWidgetCarImage(_ png: Data, carStyle: String, wrap: String,
+                                          wheel: String, caliper: String) {
+        writeContainerFile(png, forKey: widgetCarImageKey)
+        let meta = "\(carStyle)|\(wrap)|\(wheel)|\(caliper)"
+        writeContainerFile(meta.data(using: .utf8), forKey: widgetCarMetaKey)
+        // UserDefaults 通道也写一份，部分重签环境容器不可用但 defaults 可用
+        allDefaults.forEach { d in
+            d.set(png, forKey: widgetCarImageKey)
+            d.set(meta, forKey: widgetCarMetaKey)
+        }
+    }
+
+    /// 读取带车皮的车模渲染图。若期望的车型/车皮与缓存 meta 不符则返回 nil（读端回退原图）。
+    public static func loadWidgetCarImage(carStyle: String, wrap: String,
+                                          wheel: String, caliper: String) -> Data? {
+        let expect = "\(carStyle)|\(wrap)|\(wheel)|\(caliper)"
+        let meta = (containerFileData(widgetCarMetaKey)
+                    ?? allDefaults.compactMap({ $0.string(forKey: widgetCarMetaKey) }).first)
+            .flatMap { String(data: $0, encoding: .utf8) }
+            ?? allDefaults.compactMap({ $0.string(forKey: widgetCarMetaKey) }).first
+        guard meta == expect else { return nil }
+        return containerFileData(widgetCarImageKey)
+            ?? allDefaults.compactMap({ $0.data(forKey: widgetCarImageKey) }).first
+    }
+
     // MARK: - 1.19.0 个性车皮（车身改色膜 / 轮毂 / 刹车钳）
-    /// 车皮 id："factory"=原厂；"purple_cartoon"/"anime_sky"/...=10 款整车主题涂装。
+    /// 车皮 id："factory"=原厂；经典赛道 10 款 + 个性潮流 10 款，共 20 款整车主题涂装。
     /// 存在 CarCore 框架，本地 RealityKit 与云端 three.js 都读同一个值，保证两端一致。
     public static func loadCarWrap() -> String {
         allDefaults.compactMap({ $0.string(forKey: Key.carWrap) }).first(where: { !$0.isEmpty })

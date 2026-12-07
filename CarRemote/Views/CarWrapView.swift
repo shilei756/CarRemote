@@ -1,50 +1,65 @@
 import SwiftUI
 import CarCore
 
-// MARK: - 1.19 个性车皮（整车主题涂装 + 轮毂 + 刹车钳）
+// MARK: - 1.20 个性车皮（经典赛道 + 个性潮流 + 轮毂 + 刹车钳）
 /// 对标截图：纯色车身 + 车门/引擎盖大图案贴花。本地 RealityKit 与云端 three.js
 /// 共用 CarWrapStyle 定义与同名贴图，切换后两端车模同步更新。
+/// 1.20：三大块（车身/轮毂/卡钳）可折叠，车身内再分「经典赛道 / 个性潮流」。
 struct CarWrapView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedWrap: String = SharedStore.loadCarWrap()
     @State private var selectedWheel: String = SharedStore.loadWheelStyle()
     @State private var selectedCaliper: String = SharedStore.loadCaliperColor()
 
-    private let cols = 2
+    // 折叠状态：默认展开车身，收起轮毂与卡钳，避免一屏太长不好找
+    @State private var expandBody = true
+    @State private var expandClassic = true
+    @State private var expandTrendy = false
+    @State private var expandWheel = false
+    @State private var expandCaliper = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 // 说明
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(WebTheme.blue)
-                    Text("选择整车主题涂装，本地与云端车模会同步切换。涂装贴合车门、引擎盖等车身部件。")
+                    Text("选择涂装后，本地与云端车模会同步切换。点标题可展开/收起分类。")
                         .font(.system(size: 12))
                         .foregroundStyle(WebTheme.faint)
                 }
 
-                // 车身涂装
-                sectionTitle("车身涂装", system: "car.fill")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(CarWrapStyle.all) { wrap in
-                        wrapCard(wrap)
+                // 车身涂装（可折叠，内含两个子分组）
+                foldSection(title: "车身涂装", system: "car.fill",
+                            isExpanded: $expandBody, badge: "\(CarWrapStyle.classic.count + CarWrapStyle.trendy.count) 款") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // 经典赛道子分组
+                        subSection(title: "经典赛道 · 真实赛车涂装", system: "flag.checkered",
+                                   isExpanded: $expandClassic) {
+                            wrapGrid(CarWrapStyle.classic)
+                        }
+                        // 个性潮流子分组
+                        subSection(title: "个性潮流 · 卡通图案", system: "sparkles",
+                                   isExpanded: $expandTrendy) {
+                            wrapGrid(CarWrapStyle.trendy)
+                        }
                     }
                 }
 
-                // 轮毂配色
-                sectionTitle("轮毂配色", system: "circle.grid.cross")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(CarWrapStyle.wheels) { wheel in
-                        wheelCard(wheel)
+                // 轮毂配色（可折叠）
+                foldSection(title: "轮毂配色", system: "circle.grid.cross",
+                            isExpanded: $expandWheel, badge: "\(CarWrapStyle.wheels.count) 色") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(CarWrapStyle.wheels) { wheel in wheelCard(wheel) }
                     }
                 }
 
-                // 刹车钳配色
-                sectionTitle("刹车钳配色", system: "circle")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(CarWrapStyle.calipers) { caliper in
-                        caliperCard(caliper)
+                // 刹车钳配色（可折叠）
+                foldSection(title: "刹车钳配色", system: "circle",
+                            isExpanded: $expandCaliper, badge: "\(CarWrapStyle.calipers.count) 色") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(CarWrapStyle.calipers) { caliper in caliperCard(caliper) }
                     }
                 }
 
@@ -62,18 +77,79 @@ struct CarWrapView: View {
         }
     }
 
-    private func sectionTitle(_ title: String, system: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: system)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(WebTheme.blue)
-            Text(title)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(WebTheme.txt)
+    // MARK: 涂装网格
+    private func wrapGrid(_ items: [CarWrapStyle.Wrap]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            ForEach(items) { wrap in wrapCard(wrap) }
         }
-        .padding(.top, 4)
     }
 
+    // MARK: 可折叠大分组（车身 / 轮毂 / 卡钳）
+    private func foldSection<Content: View>(title: String, system: String,
+                                            isExpanded: Binding<Bool>,
+                                            badge: String,
+                                            @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.wrappedValue.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: system)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(WebTheme.blue)
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(WebTheme.txt)
+                    Spacer()
+                    Text(badge)
+                        .font(.system(size: 11))
+                        .foregroundStyle(WebTheme.faint)
+                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WebTheme.faint)
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title)，\(isExpanded.wrappedValue ? "已展开" : "已收起")")
+            if isExpanded.wrappedValue { content() }
+        }
+    }
+
+    // MARK: 可折叠子分组（经典赛道 / 个性潮流）
+    private func subSection<Content: View>(title: String, system: String,
+                                           isExpanded: Binding<Bool>,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.wrappedValue.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: system)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WebTheme.blue.opacity(0.85))
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WebTheme.txt.opacity(0.9))
+                    Spacer()
+                    Image(systemName: isExpanded.wrappedValue ? "chevron.up.circle.fill" : "chevron.down.circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(WebTheme.faint)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(WebTheme.card2.opacity(0.7))
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title)，\(isExpanded.wrappedValue ? "已展开" : "已收起")")
+            if isExpanded.wrappedValue { content() }
+        }
+    }
+
+    // MARK: 涂装卡片
     private func wrapCard(_ wrap: CarWrapStyle.Wrap) -> some View {
         let selected = selectedWrap == wrap.id
         return Button {
@@ -81,10 +157,8 @@ struct CarWrapView: View {
             SharedStore.saveCarWrap(wrap.id)
         } label: {
             VStack(spacing: 0) {
-                // 贴图预览
                 ZStack(alignment: .topTrailing) {
                     if wrap.textureName.isEmpty {
-                        // 原厂：渐变占位
                         Rectangle()
                             .fill(LinearGradient(colors: [WebTheme.card2, WebTheme.bg0],
                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
