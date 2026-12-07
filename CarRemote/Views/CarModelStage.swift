@@ -255,17 +255,17 @@ struct CarModel3DRepresentable: UIViewRepresentable {
         // 1.13.1：订阅控车页滚动，滚动期间暂停 ARView 渲染根治掉帧
         context.coordinator.bindScrollMonitor(scrollMonitor, to: view)
 
-        // 「我的爱车」GLB 官方模：主页展示模式（对齐其主页陈列）——
-        // 初始斜前视角 + 缓慢自转，拖拽/捏合暂停、闲置 5 秒恢复。
+        // 1.18.3：本地车模与云端 three.js 完全对齐——
+        // 云端 viewer.js 用 CAM_DIR(0.68,0.08,0.71) 静态展示、autoRotate=false。
+        // 换算到 RealityKit 轨道相机：azimuth≈0.243π、elevation≈0.081，且**不自转**。
+        // 之前用 enableShowcase 会缓慢自转（云端早已停转），两边观感不一致；
+        // 这里改成 setOrbit 静态落到同一角度，拖拽/捏合仍可用。
         // 座舱第一视角不启用：相机要固定在驾驶位，不能绕车转。
         if modelName.hasSuffix(".glb"), !cockpitLocked {
             #if CAKOCHE
             view.enableShowcase(initialAzimuth: .pi * 0.75)
             #else
-            // 1.11.4：旧版 .pi*0.75 让车尾斜对着人（用户反馈「车屁股对人」）。
-            // 车头在 +X 方向，相机放到 +X 偏 +Z（约 40°）→ 车头斜前 3/4 朝向观察者，
-            // 与「岁岁长安」主页陈列一致。
-            view.enableShowcase(initialAzimuth: .pi * 0.22)
+            view.setOrbit(azimuth: .pi * 0.243, elevation: 0.081)
             #endif
         }
 
@@ -293,10 +293,13 @@ struct CarModel3DRepresentable: UIViewRepresentable {
         // 座舱第一视角锁定：手势照常挂载但禁用，切回车辆时再启用，
         // 这样座舱/车外共用同一份已加载模型，切换不用重新解析 GLB。
         let gestures: [UIGestureRecognizer] = {
-            // 横向滑动 → 旋转车模（与 ScrollView 纵向滚动手势并存）
+            // 1.18.3「滑动框」：横向/纵向滑动 → 旋转车模，独占手势不再与外层
+            // ScrollView 并存（之前并存导致滑车模带动整页滚动）。view 的
+            // didMoveToWindow 会把这个 pan 设为外层 scroll.pan 的 toFail 依赖。
             let pan = UIPanGestureRecognizer(target: context.coordinator,
                                              action: #selector(Coordinator.handlePan(_:)))
             pan.delegate = context.coordinator
+            view.carPan = pan
 
             // 捏合 → 缩放
             let pinch = UIPinchGestureRecognizer(target: context.coordinator,
@@ -327,6 +330,8 @@ struct CarModel3DRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: Car3DView, context: Context) {
+        // 1.18.3：兜底安装「滑动框」（didMoveToWindow 时 carPan 可能尚未赋值）
+        uiView.installScrollGuard()
         context.coordinator.view = uiView
         // 1.8.0：仅在模型已挂载后才 ensureAttached。加载期间反复 attach 一个
         // 空视图会连改多个 @Published，在视图更新阶段触发递归重算；
@@ -382,14 +387,23 @@ struct CarModel3DRepresentable: UIViewRepresentable {
             self.state = state
         }
 
-        /// 与滚动/缩放手势并存：纵向滑动照常滚仪表盘，横向滑动旋转车模。
+        /// 1.18.3「滑动框」：车模 pan 不再与外层 ScrollView 的 pan 并存——
+        /// 之前并存导致滑车模时整页跟着滚。现在 pan 独占车模区域，配合
+        /// Car3DView 里 scroll.pan.require(toFail: carPan) 实现真正隔离。
+        /// 仅允许 pan 与 pinch 并存（双指缩放时系统会产生 pan 分量）。
         /// 长按与双击保持独占，避免拖拽中误触发。
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             if gestureRecognizer is UILongPressGestureRecognizer || gestureRecognizer is UITapGestureRecognizer {
                 return false
             }
-            return other is UIPanGestureRecognizer || other is UIPinchGestureRecognizer
+            if gestureRecognizer is UIPanGestureRecognizer {
+                return other is UIPinchGestureRecognizer
+            }
+            if gestureRecognizer is UIPinchGestureRecognizer {
+                return other is UIPanGestureRecognizer
+            }
+            return false
         }
 
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {

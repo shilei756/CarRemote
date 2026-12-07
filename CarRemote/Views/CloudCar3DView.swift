@@ -26,7 +26,7 @@ struct CloudCar3DView: UIViewRepresentable {
     private static let shareCode = "65NAQRQKFS"
     /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
     /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261205d"
+    private static let assetVer = "20261207a"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -45,6 +45,28 @@ struct CloudCar3DView: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             return true
+        }
+
+        /// 1.18.3「滑动框」：带重试地给外层 ScrollView 的 pan 加 toFail 依赖。
+        /// makeUIView 阶段 webView 尚未挂进 ScrollView 层级，必须等到 superview 链
+        /// 完整再找；最多重试 15 次（约 0.75s），找到即停。
+        private var scrollGuardInstalled = false
+        func installScrollGuard(on webView: WKWebView, blocker: UIPanGestureRecognizer, attempt: Int) {
+            guard !scrollGuardInstalled else { return }
+            var node: UIView? = webView.superview
+            while let cur = node {
+                if let scroll = cur as? UIScrollView {
+                    scroll.panGestureRecognizer.require(toFail: blocker)
+                    scrollGuardInstalled = true
+                    return
+                }
+                node = cur.superview
+            }
+            if attempt < 15 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.installScrollGuard(on: webView, blocker: blocker, attempt: attempt + 1)
+                }
+            }
         }
 
         private func stateJSON() -> String {
@@ -116,19 +138,12 @@ struct CloudCar3DView: UIViewRepresentable {
         blocker.delegate = context.coordinator
         webView.addGestureRecognizer(blocker)
 
-        // 下一个 runloop 找到外层 UIScrollView，让它的 pan 与本拦截手势互斥：
-        // 用户在车模上拖动 → blocker 先识别 → 外层 pan 被系统压制 → 页面不动。
-        DispatchQueue.main.async {
-            var view: UIView? = webView.superview
-            while let v = view {
-                if let scroll = v as? UIScrollView {
-                    // panGestureRecognizer 非 Optional，直接 require(toFail:)（Swift 5.9+ 新名）
-                    scroll.panGestureRecognizer.require(toFail: blocker)
-                    break
-                }
-                view = v.superview
-            }
-        }
+        // 1.18.3「滑动框」：找到外层 UIScrollView，让它的 pan 必须等 blocker 失败后
+        // 才识别——用户在车模上拖动 → blocker 先识别 → 外层 pan 被压制 → 页面不动。
+        // 关键：SwiftUI 在 makeUIView 阶段还没把 webView 挂进 ScrollView 层级，
+        // 单个 dispatch async 常找不到父 scroll（这正是之前「云端也带动页面」的根因）。
+        // 这里带重试，直到挂进层级为止。
+        context.coordinator.installScrollGuard(on: webView, blocker: blocker, attempt: 0)
 
         load(webView)
         return webView

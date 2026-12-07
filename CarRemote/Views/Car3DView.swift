@@ -210,9 +210,11 @@ public final class Car3DView: UIView {
     #if CAKOCHE
     private static let defaultAzimuth: Float = .pi / 2   // CAKOCHE 维持正侧面（车头朝左）
     #else
-    private static let defaultAzimuth: Float = .pi * 0.22 // 正式版：车头斜前 3/4 朝向观察者
+    // 1.18.3：对齐云端 three.js CAM_DIR(0.68,0.08,0.71) → azimuth≈0.243π。
+    private static let defaultAzimuth: Float = .pi * 0.243
     #endif
-    private static let defaultElevation: Float = 0.2514
+    // 1.18.3：对齐云端初始仰角（asin(0.08/|dir|)≈0.081），两边展示角度一致。
+    private static let defaultElevation: Float = 0.081
     /// 垂直视场角（度）。RealityKit 的 `fieldOfViewInDegrees` 按垂直方向应用，
     /// 水平视野由视口宽高比推导 —— fittedRadius 的 tanH/tanV 必须与此一致。
     private static let defaultFOV: Float = 38
@@ -224,7 +226,8 @@ public final class Car3DView: UIView {
     private static let defaultRadius: Float = 2.12
     /// 自动取景的安全余量（车模四角留 5% 呼吸边，补偿代表点稀疏化误差）。
     /// 96×8 分格 + 5% 余量已在 320/350/375/393/430 五种视口宽度、全 360° 验证 0 裁切。
-    private static let fitMargin: Float = 1.05
+    // 1.18.3：与云端同步稍微放大一点（1.05→1.0，车模占屏更饱满）。
+    private static let fitMargin: Float = 1.0
     /// 自动取景的半径下限：防止正视车头时为了填满屏幕把相机塞进车模里
     private static let fitMinRadius: Float = 1.6
 
@@ -256,6 +259,11 @@ public final class Car3DView: UIView {
     private var handleTilt: [CarPart: Float] = [:]
     private var wheelRPM: Float = 4
     private var wheelCancellable: Cancellable?
+
+    /// 1.18.3：车模旋转手势。didMoveToWindow 时用它让外层 ScrollView 的 pan
+    /// require(toFail:)，形成「滑动框」——在车模上拖动只转车模、不带动整页滚动。
+    weak var carPan: UIPanGestureRecognizer?
+    private var didInstallScrollGuard = false
 
     /// [Double] → SIMD3<Float>（逐元素构造，避免数组初始化歧义）
     private static func v3(_ a: [Double]) -> SIMD3<Float> {
@@ -554,7 +562,9 @@ public final class Car3DView: UIView {
     public func setOrbit(azimuth: Float? = nil, elevation: Float? = nil, radius: Float? = nil) {
         noteUserOrbitInteraction()
         if let azimuth = azimuth { orbitAzimuth = azimuth }
-        if let elevation = elevation { orbitElevation = min(max(elevation, 0.03), 1.15) }
+        // 1.18.3：俯仰范围对齐云端 viewer.js（极角锁 π/2-0.6 ~ π/2+0.03
+        // → 仰角约 [-0.03, 0.60]），能看一点车顶但绝不翻到车底。
+        if let elevation = elevation { orbitElevation = min(max(elevation, -0.03), 0.60) }
         if let radius = radius {
             orbitRadius = min(max(radius, 1.2), 12)
             // 外部显式指定半径 → 视为手动取景，关闭自动适配
@@ -1431,5 +1441,25 @@ public final class Car3DView: UIView {
         accessibilityLabel = "车辆 3D 模型"
         accessibilityHint = "双指旋转或缩放查看车身；控制按钮可开关车门与后备箱"
         accessibilityTraits = .none
+        installScrollGuard()
+    }
+
+    /// 1.18.3「滑动框」：让外层 UIScrollView 的 pan 必须等车模 pan 失败后才识别。
+    /// 这样在车模区域拖动只旋转车模，页面不再跟着滚；在车模外拖动照常滚页面。
+    /// 必须在 didMoveToWindow 里做——makeUIView 阶段视图还没挂进 ScrollView 层级，
+    /// 那时向上找不到父 UIScrollView（云端车模之前的半屏/带动问题同源）。
+    func installScrollGuard() {
+        guard window != nil, !didInstallScrollGuard, let pan = carPan else { return }
+        var node: UIView? = superview
+        while let cur = node {
+            if let scroll = cur as? UIScrollView {
+                scroll.panGestureRecognizer.require(toFail: pan)
+                didInstallScrollGuard = true
+                return
+            }
+            node = cur.superview
+        }
+        // 首次 didMoveToWindow 时父链偶尔还没挂全，下一轮 runloop 再兜底一次。
+        DispatchQueue.main.async { [weak self] in self?.installScrollGuard() }
     }
 }
