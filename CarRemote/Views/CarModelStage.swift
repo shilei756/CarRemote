@@ -117,7 +117,8 @@ final class Car3DModelState: ObservableObject {
             isLoaded = true
             // 1.21：车模在 window 上渲染稳定后，切固定角度截图存 App Group 供桌面小组件读取。
             // 离屏 ARView 无渲染帧，必须复用这个已挂载的真实车模。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak view] in
+            // 1.22：等驶入动画(1.35s)完成后再截图，避免切固定角度和驶入抢相机。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak view] in
                 view?.captureWidgetSnapshot()
             }
         } else {
@@ -390,6 +391,10 @@ struct CarModel3DRepresentable: UIViewRepresentable {
         private var panStart: CGPoint = .zero
         private var lastX: CGFloat = 0
         private var lastY: CGFloat = 0
+        /// 1.22：拖拽速度采样（弧度/秒），松手交给 Car3DView 做阻尼惯性
+        private var lastPanTime: CFTimeInterval = 0
+        private var velAz: Float = 0
+        private var velEl: Float = 0
         /// 纵向滑动是否旋转仰角（车模库页 = true；仪表盘舞台 = false，纵向透传滚动）
         var allowsVerticalRotation = false
 
@@ -421,10 +426,14 @@ struct CarModel3DRepresentable: UIViewRepresentable {
             let point = gesture.location(in: view)
             switch gesture.state {
             case .began:
+                // 1.22：用户上手 → 立即打断驶入/惯性，避免和手势抢相机
+                view.interruptAutoMotion()
                 panDirection = nil
                 panStart = point
                 lastX = point.x
                 lastY = point.y
+                lastPanTime = CACurrentMediaTime()
+                velAz = 0; velEl = 0
             case .changed:
                 if panDirection == nil {
                     let dx = abs(point.x - panStart.x)
@@ -438,17 +447,27 @@ struct CarModel3DRepresentable: UIViewRepresentable {
                 // 「我的爱车」同款拖拽：横向转方位角；纵向默认透传给页面滚动，
                 // 仅在独立车模库页（allowsVerticalRotation）纵向转仰角。
                 guard panDirection == .horizontal || allowsVerticalRotation else { return }
+                let now = CACurrentMediaTime()
+                let dt = max(now - lastPanTime, 1.0/120.0)
+                lastPanTime = now
                 if panDirection == .horizontal {
                     // 取反：RealityKit 轨道相机 azimuth 增大时车模视觉上向右转，
                     // 与「拖动车模跟随手指」的自然预期相反（1.1.3 实机反馈）
                     let delta = -Float(point.x - lastX) * 0.0085
                     view.setOrbit(azimuth: view.orbitAzimuth + delta)
+                    velAz = delta / Float(dt)     // 弧度/秒，供松手惯性衰减
                     lastX = point.x
                 } else {
                     let delta = Float(point.y - lastY) * 0.006
                     view.setOrbit(elevation: view.orbitElevation + delta)
+                    velEl = delta / Float(dt)
                     lastY = point.y
                 }
+            case .ended, .cancelled:
+                // 1.22：松手按最后速度启动指数阻尼惯性，对齐云端 damping 丝滑感
+                view.notePanVelocity(az: velAz, el: velEl)
+                view.startInertia()
+                panDirection = nil
             default:
                 panDirection = nil
             }
@@ -517,6 +536,8 @@ struct CarVisual3DStage: View {
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
+    /// 1.22：驶入开屏浮层。舞台重建（启动 / 换车型）时默认显示一次，播完淡出。
+    @State private var showDriveInIntro = true
     /// 1.15.5：云端 3D 车模开关（three.js 长焦显大 + 不占包体）。与 SharedStore.cloudCar3D 同键。
     @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     /// 加载失败仅本次运行回退 2D，不写持久化档位，避免一次失败长期锁在 2D。
@@ -600,7 +621,7 @@ struct CarVisual3DStage: View {
                             lightsOn: model.lightsOn,
                             wheelsSpinning: model.wheelsSpinning,
                             weather: carWeather,
-                            carWrap: SharedStore.loadCarWrap()
+                            carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap())
                         )
                         .id("cloud3d-\(name)")
                         .accessibilityElement(children: .ignore)
@@ -735,6 +756,15 @@ struct CarVisual3DStage: View {
                 // 切入车内视角后隐藏舞台悬浮控件，放大的画面更干净
                 .opacity(minimalChrome ? 0 : (cockpitInterior ? 0 : 1))
                 .allowsHitTesting(!minimalChrome && !cockpitInterior)
+
+                // 1.22 驶入开屏浮层（红 S 标 + 路面线），仅正式版车外视角。
+                // 与车模驶入同步：舞台重建（启动/换车型）即显示一次，播完淡出。
+                #if !CAKOCHE
+                if showDriveInIntro && show3D && !cockpitInterior {
+                    DriveInIntroView(isShowing: $showDriveInIntro)
+                        .transition(.opacity)
+                }
+                #endif
             }
 
             // 1.5.1 用户反馈：3D 车模下方保持与 2D 车图一样纯净，

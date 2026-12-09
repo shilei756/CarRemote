@@ -49,6 +49,7 @@ final class WidgetCarRenderer {
 
         let view = Car3DView(frame: CGRect(origin: .zero, size: targetSize))
         view.backgroundColor = .clear
+        view.suppressAutoPresentation = true   // 截图要固定角度，不播驶入动画
         carView = view
         win.addSubview(view)
         // makeKeyAndVisible 让 window 进入渲染层级（ARView 才会出帧）。

@@ -190,6 +190,25 @@ public final class Car3DView: UIView {
     /// 旋转时保持开启；用户捏合缩放后关闭，双击「重置视角」时恢复。
     public private(set) var autoFrame = true
 
+    // MARK: 1.22 驶入动画 + 拖拽惯性（对齐云端 OrbitControls 观感）
+    /// 离屏小组件渲染用：为 true 时 attach 不播驶入动画（截图要固定角度，不能被引擎覆盖）。
+    public var suppressAutoPresentation = false
+    /// 驶入动画进行中：相机从远处 easeOut 推进到展示位，用户一上手拖拽立刻打断。
+    private var driveInDisplayLink: CADisplayLink?
+    private var driveInStart: CFTimeInterval = 0
+    private var driveInDuration: Double = 1.35
+    /// 驶入起始/终止轨道参数
+    private var driveInFromAz: Float = 0
+    private var driveInToAz: Float = 0
+    private var driveInFromRadius: Float = 0
+    private var driveInToRadius: Float = 0
+    private var isDriveInActive = false
+    /// 拖拽惯性：角速度（弧度/秒），松手后按阻尼衰减，模拟云端 damping。
+    private var inertiaAzVelocity: Float = 0
+    private var inertiaElVelocity: Float = 0
+    private var inertiaDisplayLink: CADisplayLink?
+    private var inertiaLastTime: CFTimeInterval = 0
+
     /// 视角模式：车外（默认）/ 车内（座舱视角）。
     public enum ViewMode: Equatable {
         case exterior
@@ -766,6 +785,112 @@ public final class Car3DView: UIView {
         camera.look(at: target, from: pos, relativeTo: nil)
     }
 
+    // MARK: 1.22 驶入动画（启动 / 换车型触发）
+    /// 车模从远处沿弧线 easeOut 推进到展示位，观感对齐云端 viewer.js 的 driveIn。
+    /// 用 CADisplayLink 逐帧改轨道相机；用户一上手拖拽立即打断，不抢手势。
+    public func playDriveInIfNeeded(animated: Bool = true) {
+        guard !isRetired, !suppressAutoPresentation, viewMode == .exterior, cameraEntity != nil else { return }
+        cancelDriveIn()
+        cancelInertia()
+        let finalAz = Self.defaultAzimuth
+        let finalR = fittedRadius()
+        autoFrame = false
+        if !animated {
+            orbitAzimuth = finalAz
+            orbitElevation = Self.defaultElevation
+            orbitRadius = finalR
+            autoFrame = true
+            applyOrbitCamera()
+            return
+        }
+        driveInFromAz = finalAz - 0.85          // 从侧前方入画
+        driveInToAz = finalAz
+        driveInFromRadius = min(finalR * 2.3, 11.5)
+        driveInToRadius = finalR
+        driveInDuration = 1.35
+        driveInStart = CACurrentMediaTime()
+        isDriveInActive = true
+        orbitAzimuth = driveInFromAz
+        orbitElevation = Self.defaultElevation
+        orbitRadius = driveInFromRadius
+        applyOrbitCamera()
+        let link = CADisplayLink(target: self, selector: #selector(stepDriveIn))
+        link.add(to: .main, forMode: .common)
+        driveInDisplayLink = link
+    }
+
+    @objc private func stepDriveIn() {
+        guard isDriveInActive, !isRetired else { cancelDriveIn(); return }
+        let t = min(1, (CACurrentMediaTime() - driveInStart) / driveInDuration)
+        let e = Float(1 - pow(1 - t, 3))          // easeOutCubic：快进慢停
+        orbitAzimuth = driveInFromAz + (driveInToAz - driveInFromAz) * e
+        orbitRadius = driveInFromRadius + (driveInToRadius - driveInFromRadius) * e
+        applyOrbitCamera()
+        if t >= 1 {
+            cancelDriveIn()
+            orbitAzimuth = driveInToAz
+            orbitRadius = driveInToRadius
+            autoFrame = true
+            applyOrbitCamera()
+            refreshFrozenSnapshot()
+        }
+    }
+
+    func cancelDriveIn() {
+        driveInDisplayLink?.invalidate()
+        driveInDisplayLink = nil
+        isDriveInActive = false
+    }
+
+    // MARK: 1.22 拖拽惯性（对齐云端 OrbitControls damping）
+    /// 用户拖拽松手时把速度交给这里，按指数阻尼衰减，模拟云端丝滑惯手感。
+    func notePanVelocity(az: Float, el: Float) {
+        inertiaAzVelocity = az
+        inertiaElVelocity = el
+    }
+
+    func startInertia() {
+        guard !isRetired, viewMode == .exterior else { return }
+        guard abs(inertiaAzVelocity) > 0.05 || abs(inertiaElVelocity) > 0.05 else {
+            cancelInertia(); return
+        }
+        inertiaLastTime = CACurrentMediaTime()
+        inertiaDisplayLink?.invalidate()
+        let link = CADisplayLink(target: self, selector: #selector(stepInertia))
+        link.add(to: .main, forMode: .common)
+        inertiaDisplayLink = link
+    }
+
+    @objc private func stepInertia() {
+        guard !isRetired, !renderSuspended else { cancelInertia(); return }
+        let now = CACurrentMediaTime()
+        let dt = min(max(now - inertiaLastTime, 0), 0.05)
+        inertiaLastTime = now
+        orbitAzimuth += inertiaAzVelocity * Float(dt)
+        orbitElevation = min(max(orbitElevation + inertiaElVelocity * Float(dt), -0.03), 0.60)
+        applyOrbitCamera()
+        let decay = exp(-6.5 * dt)               // ~0.5s 衰减到 4%
+        inertiaAzVelocity *= Float(decay)
+        inertiaElVelocity *= Float(decay)
+        if abs(inertiaAzVelocity) < 0.02 && abs(inertiaElVelocity) < 0.02 {
+            cancelInertia()
+        }
+    }
+
+    func cancelInertia() {
+        inertiaDisplayLink?.invalidate()
+        inertiaDisplayLink = nil
+        inertiaAzVelocity = 0
+        inertiaElVelocity = 0
+    }
+
+    /// 用户开始拖拽：立刻打断驶入与惯性，避免和手势抢相机。
+    func interruptAutoMotion() {
+        cancelDriveIn()
+        cancelInertia()
+        noteUserOrbitInteraction()
+    }
+
     // MARK: 模型加载（后台解析 → 主线程挂载）
 
     /// 在后台线程调用：解析 .rk.json/.rk.bin、构建全部实体与材质，返回已组装的车模。
@@ -1224,6 +1349,8 @@ public final class Car3DView: UIView {
         applyOrbitCamera()
         // 1.14.0：模型就位后异步预缓存一张快照，供滚动冻结期顶替渲染
         refreshFrozenSnapshot()
+        // 1.22：启动 / 换车型 → 车模从远处驶入停稳（与云端观感一致）
+        playDriveInIfNeeded(animated: true)
         return true
     }
 
@@ -1331,6 +1458,8 @@ public final class Car3DView: UIView {
         isShowcase = false
         showcaseCancellable?.cancel()
         showcaseCancellable = nil
+        cancelDriveIn()
+        cancelInertia()
         arView.session.pause()
         clearModel()
     }
