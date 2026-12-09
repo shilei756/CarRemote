@@ -150,7 +150,7 @@ struct CloudCar3DView: UIViewRepresentable {
             // 这里主动查一次，避免开屏永远等不到信号。
             webView.evaluateJavaScript(
                 "!!(window.Car3D&&window.Car3D.ready)",
-                completionHandler: { [weak self] result in
+                completionHandler: { [weak self] result, _ in
                     if let ready = result as? Bool, ready { self?.fireReady() }
                 })
         }
