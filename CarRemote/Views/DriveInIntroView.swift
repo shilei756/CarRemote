@@ -60,10 +60,9 @@ struct DriveInIntroView: View {
                     )
                     .shadow(color: Color.red.opacity(0.75), radius: 22, x: 0, y: 0)
                     .scaleEffect(appeared ? 1 : 0.7)
-                Text("SPORT")
+                Text("S P O R T")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.white.opacity(0.9))
-                    .tracking(6)
             }
             .opacity(appeared ? 1 : 0)
             .offset(y: -30)
