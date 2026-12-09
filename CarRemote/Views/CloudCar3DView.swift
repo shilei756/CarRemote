@@ -132,8 +132,9 @@ struct CloudCar3DView: UIViewRepresentable {
             let js = "window.onCar3DReady=function(){if(window.Car3D){"
                 + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
                 + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);"
-                + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}};"
-                + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){};"
+                + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}"
+                + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){}"
+                + "};"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
