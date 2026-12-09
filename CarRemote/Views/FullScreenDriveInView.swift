@@ -24,7 +24,7 @@ struct FullScreenDriveInView: View {
     @State private var blackOpacity: Double = 1
     @State private var hudOpacity: Double = 0
 
-    private enum Phase { case waiting, driving, holding, fading }
+    private enum Phase: Equatable { case waiting, driving, holding, fading }
 
     /// 驶入动画时长（与 viewer.js / Car3DView 的 1.35s 对齐）
     private let driveInDuration: Double = 1.35
