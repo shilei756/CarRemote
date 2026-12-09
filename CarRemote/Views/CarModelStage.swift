@@ -536,8 +536,6 @@ struct CarVisual3DStage: View {
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
-    /// 1.22：驶入开屏浮层。舞台重建（启动 / 换车型）时默认显示一次，播完淡出。
-    @State private var showDriveInIntro = true
     /// 1.15.5：云端 3D 车模开关（three.js 长焦显大 + 不占包体）。与 SharedStore.cloudCar3D 同键。
     @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     /// 加载失败仅本次运行回退 2D，不写持久化档位，避免一次失败长期锁在 2D。
@@ -757,14 +755,6 @@ struct CarVisual3DStage: View {
                 .opacity(minimalChrome ? 0 : (cockpitInterior ? 0 : 1))
                 .allowsHitTesting(!minimalChrome && !cockpitInterior)
 
-                // 1.22 驶入开屏浮层（红 S 标 + 路面线），仅正式版车外视角。
-                // 与车模驶入同步：舞台重建（启动/换车型）即显示一次，播完淡出。
-                #if !CAKOCHE
-                if showDriveInIntro && show3D && !cockpitInterior {
-                    DriveInIntroView(isShowing: $showDriveInIntro)
-                        .transition(.opacity)
-                }
-                #endif
             }
 
             // 1.5.1 用户反馈：3D 车模下方保持与 2D 车图一样纯净，

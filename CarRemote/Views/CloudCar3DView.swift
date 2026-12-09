@@ -22,6 +22,9 @@ struct CloudCar3DView: UIViewRepresentable {
     let weather: String
     /// 1.19.0：整车主题涂装 ID（factory / purple_cartoon / ...），为空则原厂
     let carWrap: String
+    /// 1.23：车模真正就绪回调（GLB 加载 + 首帧完成）。开屏据此决定何时淡出，
+    /// 取代过去的固定计时——解决「云端还没加载好就放人进控车页」。
+    var onReady: (() -> Void)? = nil
 
     // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
     private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
@@ -34,11 +37,26 @@ struct CloudCar3DView: UIViewRepresentable {
         Coordinator()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate, WKScriptMessageHandler {
+        /// viewer.js 就绪时通过 window.webkit.messageHandlers.car3dReady 回调到这里
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard message.name == "car3dReady" else { return }
+            fireReady()
+        }
+
         weak var webView: WKWebView?
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
         var lastWrap: String = "factory"
+        /// 1.23：车模就绪回调，只触发一次
+        var onReady: (() -> Void)?
+        private var didFireReady = false
+        private func fireReady() {
+            guard !didFireReady else { return }
+            didFireReady = true
+            DispatchQueue.main.async { self.onReady?() }
+        }
 
         /// 1.15.9：车模区拖动拦截手势的空回调。手势本体只用于「占用」拖动，
         /// cancelsTouchesInView=false 让触摸继续传给 JS 的 OrbitControls 旋转车模。
@@ -115,6 +133,7 @@ struct CloudCar3DView: UIViewRepresentable {
                 + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
                 + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);"
                 + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}};"
+                + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){};"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
@@ -126,12 +145,22 @@ struct CloudCar3DView: UIViewRepresentable {
             sync(lastState)
             setWeather(lastWeather)
             setWrap(lastWrap)
+            // 缓存秒开兜底：页面可能在本方法执行前就 ready 了（onCar3DReady 已错过），
+            // 这里主动查一次，避免开屏永远等不到信号。
+            webView.evaluateJavaScript(
+                "!!(window.Car3D&&window.Car3D.ready)",
+                completionHandler: { [weak self] result in
+                    if let ready = result as? Bool, ready { self?.fireReady() }
+                })
         }
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        // 1.23：注册就绪回调通道，viewer.js 的 onCar3DReady 会 postMessage 过来
+        config.userContentController.add(context.coordinator, name: "car3dReady")
+        context.coordinator.onReady = onReady
         // 允许 file/https 混合；云端页本身是 https
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -165,6 +194,7 @@ struct CloudCar3DView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onReady = onReady
         let desired = urlString
         if webView.url?.absoluteString != desired {
             load(webView)

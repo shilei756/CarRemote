@@ -103,8 +103,10 @@ private struct AppearanceRoot: View {
 /// 根视图：根据登录/授权状态切换界面
 struct RootView: View {
     @EnvironmentObject private var appState: AppState
-    // 1.6.0 公告中心：只在进入主界面后呈现弹窗，登录 / 卡密网关阶段不打扰
     @EnvironmentObject private var announcementCenter: AnnouncementCenter
+    /// 1.23 全屏开屏：只在正式版、冷启动首次进入主界面时播放一次
+    @State private var showFullIntro = false
+    @State private var introPlayed = false
 
     var body: some View {
         Group {
@@ -120,6 +122,22 @@ struct RootView: View {
                     .onAppear { Task {
                         await announcementCenter.check()
                     } }
+                    // 1.23 全屏驶入开屏：盖住整个屏幕（含 TabBar / 安全区），
+                    // 冷启动首次进入主界面播一次；车模 ready 后自动淡出。
+                    #if !CAKOCHE
+                    .overlay {
+                        if showFullIntro {
+                            FullScreenDriveInView(isShowing: $showFullIntro)
+                                .ignoresSafeArea()
+                                .zIndex(1000)
+                        }
+                    }
+                    .onAppear {
+                        guard !introPlayed else { return }
+                        introPlayed = true
+                        showFullIntro = true
+                    }
+                    #endif
                     // 公告弹窗挂在主界面分支：所有已登录用户可见，且没有任何入口
                     .sheet(item: Binding(
                         get: { announcementCenter.pending },
