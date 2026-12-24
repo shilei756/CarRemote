@@ -25,12 +25,13 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
             let response = HTTPURLResponse(url: url, statusCode: 200,
                                            httpVersion: "HTTP/1.1", headerFields: headers)!
             urlSchemeTask.didReceive(response)
-            urlSchemeTask.didFinishLoading(data)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
         } else {
             let response = HTTPURLResponse(url: url, statusCode: 404,
                                            httpVersion: "HTTP/1.1", headerFields: nil)!
             urlSchemeTask.didReceive(response)
-            urlSchemeTask.didFinishLoading(Data())
+            urlSchemeTask.didFinish()
             NSLog("[CarLocal3D] missing asset: \(rel)")
         }
     }
