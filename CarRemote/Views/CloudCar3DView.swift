@@ -25,13 +25,17 @@ struct CloudCar3DView: UIViewRepresentable {
     /// 1.23：车模真正就绪回调（GLB 加载 + 首帧完成）。开屏据此决定何时淡出，
     /// 取代过去的固定计时——解决「云端还没加载好就放人进控车页」。
     var onReady: (() -> Void)? = nil
+    /// 1.24：全屏开屏落位参数。传入主页车模舞台在屏幕坐标中的 rect 后，
+    /// viewer.js 会按舞台宽高比与屏幕位置精确对齐相机，使车停稳后与主页车模区像素级重合。
+    /// nil = 普通主页舞台模式。
+    var introStageRect: CGRect? = nil
 
     // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
     private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
     private static let shareCode = "65NAQRQKFS"
     /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
     /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261209a"
+    private static let assetVer = "20261224a"
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -219,7 +223,16 @@ struct CloudCar3DView: UIViewRepresentable {
     private var urlString: String {
         // weather 不放 URL：天气变化走 JS setWeather 实时切换，避免重载页面重新下载 glb。
         // 首屏天气由 Coordinator.didFinish 里补发 setWeather(lastWeather) 保证。
-        Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)&v=\(Self.assetVer)"
+        var url = Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)&v=\(Self.assetVer)"
+        if let r = introStageRect, r.width > 0, r.height > 0 {
+            let screen = UIScreen.main.bounds
+            url += "&intro=1"
+                + "&stageTop=\(Int(max(0, r.origin.y)))"
+                + "&stageHeight=\(Int(r.height))"
+                + "&stageWidth=\(Int(r.width))"
+                + "&screenHeight=\(Int(screen.height))"
+        }
+        return url
     }
 
     private func load(_ webView: WKWebView) {

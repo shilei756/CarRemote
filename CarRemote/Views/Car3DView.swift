@@ -193,6 +193,9 @@ public final class Car3DView: UIView {
     // MARK: 1.22 驶入动画 + 拖拽惯性（对齐云端 OrbitControls 观感）
     /// 离屏小组件渲染用：为 true 时 attach 不播驶入动画（截图要固定角度，不能被引擎覆盖）。
     public var suppressAutoPresentation = false
+    /// 1.24：全屏开屏落位参数（主页车模舞台在屏幕坐标中的 frame）。
+    /// 设置后相机按舞台宽高比与位置取景，使车停稳后与主页车模区重合。
+    public var introStageRect: CGRect? = nil
     /// 驶入动画进行中：相机从远处 easeOut 推进到展示位，用户一上手拖拽立刻打断。
     private var driveInDisplayLink: CADisplayLink?
     private var driveInStart: CFTimeInterval = 0
@@ -733,7 +736,12 @@ public final class Car3DView: UIView {
         // bounds 尚未就绪时按常见 iPhone 宽度兜底。
         let w: Float = bounds.width > 0 ? Float(bounds.width) : 350
         let h: Float = bounds.height > 0 ? Float(bounds.height) : 200
-        let aspect = max(w / max(h, 1), 0.5)
+        // 1.24：intro 模式按「主页舞台」宽高比取景，再按全屏/舞台高度比放大距离，
+        // 保证车模在全屏画布上的像素尺寸与主页车模区一致。
+        let intro = introStageRect
+        let fitW: Float = (intro.map { $0.width > 0 ? Float($0.width) : w }) ?? w
+        let fitH: Float = (intro.map { $0.height > 0 ? Float($0.height) : h }) ?? h
+        let aspect = max(fitW / max(fitH, 1), 0.5)
         let tanV = tan(Self.defaultFOV * 0.5 * .pi / 180)
         let tanH = tanV * aspect
 
@@ -761,7 +769,12 @@ public final class Car3DView: UIView {
             maxA = max(maxA, rel.x * dir.x + rel.y * dir.y + rel.z * dir.z)
         }
         need = max(need, maxA + near + 0.02)
-        return min(max(need * Self.fitMargin, Self.fitMinRadius), 12)
+        let baseR = min(max(need * Self.fitMargin, Self.fitMinRadius), 12)
+        if let intro = introStageRect, intro.height > 0 {
+            // 全屏高度 / 舞台高度：放大距离抵消更大的画布，保持车模像素尺寸不变
+            return baseR * Float(UIScreen.main.bounds.height / intro.height)
+        }
+        return baseR
     }
 
     private func applyOrbitCamera() {
@@ -769,14 +782,15 @@ public final class Car3DView: UIView {
         guard viewMode == .exterior else { return }
         guard let camera = cameraEntity else { return }
         let ce = cos(orbitElevation)
-        let target = orbitTarget
-        // 1.1.4-b109：旋转时按当前角度闭式求解最小可行半径，
-        // 保证车模在任何方位角都完整入画（消除 ARView 视口这道「空气墙」的裁切），
-        // 同时每个角度都取「刚好入画」的最大尺寸 —— 不会无谓地把车缩小。
-        let radius = autoFrame ? fittedRadius() : orbitRadius
-        // 把生效半径写回 orbitRadius，使用户随后捏合缩放时从当前实际距离继续，
-        // 而不是从默认值跳变。
-        orbitRadius = radius
+        var target = orbitTarget
+        if let intro = introStageRect, intro.height > 0 {
+            let sh = CGFloat(max(UIScreen.main.bounds.height, 1))
+            let yFrac = Float((intro.origin.y + intro.height * 0.5) / sh)
+            let visH = 2 * radius * tan(Self.defaultFOV * 0.5 * .pi / 180)
+            let se = sin(orbitElevation)
+            let up = SIMD3<Float>(-se * sin(orbitAzimuth), ce, -se * cos(orbitAzimuth))
+            target += up * ((yFrac - 0.5) * visH)
+        }
         let pos = SIMD3<Float>(
             target.x + radius * ce * sin(orbitAzimuth),
             target.y + radius * sin(orbitElevation),
@@ -803,11 +817,12 @@ public final class Car3DView: UIView {
             applyOrbitCamera()
             return
         }
-        driveInFromAz = finalAz - 0.85          // 从侧前方入画
+        driveInFromAz = finalAz - 0.35          // 从侧前方入画（对齐云端 -0.30 rad）
         driveInToAz = finalAz
-        driveInFromRadius = min(finalR * 2.3, 11.5)
+        let maxR: Float = introStageRect == nil ? 12 : 40
+        driveInFromRadius = min(finalR * (introStageRect == nil ? 2.3 : 1.9), maxR)
         driveInToRadius = finalR
-        driveInDuration = 1.35
+        driveInDuration = 1.65
         driveInStart = CACurrentMediaTime()
         isDriveInActive = true
         orbitAzimuth = driveInFromAz

@@ -40,6 +40,8 @@ final class AppState: ObservableObject {
     }
     @Published var status: CarStatus?
     @Published var statusUpdatedAt: Date?
+    /// 1.24：主页车模舞台在屏幕坐标系中的 frame，供全屏开屏把车精确停到同一位置
+    @Published var carStageRect: CGRect = .zero
     @Published var isRefreshing = false
     @Published var errorMessage: String?
     /// 当前账号是否有管理入口（网页版 applyAdminEntry：/admin/is_admin）

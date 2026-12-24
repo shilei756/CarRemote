@@ -127,7 +127,10 @@ struct RootView: View {
                     #if !CAKOCHE
                     .overlay {
                         if showFullIntro {
-                            FullScreenDriveInView(isShowing: $showFullIntro)
+                            FullScreenDriveInView(
+                                isShowing: $showFullIntro,
+                                stageRect: appState.carStageRect
+                            )
                                 .ignoresSafeArea()
                                 .zIndex(1000)
                         }

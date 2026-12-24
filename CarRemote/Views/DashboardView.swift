@@ -2,6 +2,12 @@ import SwiftUI
 import UIKit
 import CarCore
 
+/// 1.24：主页车模舞台的屏幕坐标 frame，供全屏开屏落位对齐
+private struct CarStageRectKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
 /// 「查询车况」即时反馈条的文案与状态
 private struct RefreshFeedback: Equatable {
     enum Kind: String { case loading, success, failure }
@@ -209,6 +215,10 @@ struct DashboardView: View {
             }
             // 1.16.3：接收车况栏卡片 frame，驱动水花/积雪落点（滚动时实时跟随）
             .onPreferenceChange(WeatherImpactRectKey.self) { weatherImpactRect = $0 }
+            // 1.24：同步主页车模舞台位置给全屏开屏落位
+            .onPreferenceChange(CarStageRectKey.self) { rect in
+                if appState.carStageRect != rect { appState.carStageRect = rect }
+            }
             // 1.18.0：后台行车轨迹常驻采样由 AppState 登录后统一启动（见 startGpsSampling）
             .refreshable {
                 await appState.refreshStatus()
@@ -469,6 +479,12 @@ struct DashboardView: View {
                     car3DEnabled: true
                 )
                 .frame(width: stageWidth)
+                // 1.24：上报舞台屏幕坐标，供全屏开屏把车精确停到同一位置
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: CarStageRectKey.self, value: geo.frame(in: .global))
+                    }
+                )
                 // 只按车型 GLB 标识：切车型重建，切座舱视角不重建（只切相机）
                 // 1.14.6：附加主题 key，切漫画主题时重建车模以应用卡通材质
                 .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")
@@ -507,7 +523,7 @@ struct DashboardView: View {
                     )
                     .frame(width: 190, height: 12)
                     .padding(.top, -4)
-                    .opacity(0.9)
+                    .opacity(0.35)
             }
         }
     }
