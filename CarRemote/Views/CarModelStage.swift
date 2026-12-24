@@ -530,6 +530,8 @@ struct CarVisual3DStage: View {
     private enum StageMode { case threeD, twoD }
 
     @StateObject private var model = Car3DModelState()
+    /// 1.25：开屏播放/页面滚动期间暂停云端 WebGL 渲染
+    @EnvironmentObject private var appState: AppState
     /// 1.19.0：车皮/轮毂/刹车钳变更后递增，作为本地车模 Representable 的 id 一部分，
     /// 触发重新解析 GLB 并把新涂装烘焙进材质（云端车模走 JS setWrap 实时切换）。
     @State private var wrapRev = 0
@@ -619,7 +621,8 @@ struct CarVisual3DStage: View {
                             lightsOn: model.lightsOn,
                             wheelsSpinning: model.wheelsSpinning,
                             weather: carWeather,
-                            carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap())
+                            carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap()),
+                            paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false)
                         )
                         .id("cloud3d-\(name)")
                         .accessibilityElement(children: .ignore)

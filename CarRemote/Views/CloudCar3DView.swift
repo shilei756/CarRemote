@@ -29,13 +29,12 @@ struct CloudCar3DView: UIViewRepresentable {
     /// viewer.js 会按舞台宽高比与屏幕位置精确对齐相机，使车停稳后与主页车模区像素级重合。
     /// nil = 普通主页舞台模式。
     var introStageRect: CGRect? = nil
+    /// 1.25：开屏播放期间 / 主页滚动期间暂停 WebGL 渲染，避免两个 3D 实例争 GPU 掉帧
+    var paused: Bool = false
 
-    // 云端车模页地址（WorkBuddy 托管，sharecode 为访问凭据，必须原样保留）
-    private static let baseURL = "https://a7b99f27f9c8c3661.app.workbuddy.host/"
-    private static let shareCode = "65NAQRQKFS"
-    /// 缓存破坏参数：改动云端 viewer.js 后递增，强制 WKWebView 重新拉取最新取景算法，
-    /// 避免用户设备缓存旧版（旧版用包围球算距离，车模只有画布 30% 大小）。
-    private static let assetVer = "20261224c"
+    // 1.25：云端同款 three.js 引擎与全部 GLB/贴图已内置 App，走 carlocal:// 本地协议，
+    // 冷启动零网络等待，动画衔接不再受远端下载速度影响。
+    private static let localBaseURL = "carlocal://\(CarLocal3DAssetHandler.host)/?model="
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -53,6 +52,7 @@ struct CloudCar3DView: UIViewRepresentable {
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
         var lastWrap: String = "factory"
+        var wantPaused: Bool = false
         /// 1.23：车模就绪回调，只触发一次
         var onReady: (() -> Void)?
         private var didFireReady = false
@@ -128,28 +128,33 @@ struct CloudCar3DView: UIViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        /// 1.25：页面级渲染暂停（滚动/开屏期间不提交 WebGL 帧）
+        func setPaused(_ paused: Bool) {
+            guard let webView else { return }
+            let flag = paused ? "true" : "false"
+            webView.evaluateJavaScript("if(window.Car3D&&window.Car3D.setPaused)window.Car3D.setPaused(\(flag));",
+                                       completionHandler: nil)
+        }
+
         /// viewer.js 的车模 load 完成后会调用 window.onCar3DReady(code)。
-        /// 页面脚本是串行异步注入的，didFinish 时 window.Car3D 还没定义，
-        /// 所以必须挂这个钩子，在车模真正就绪时把缓存的车况+天气补发进去，
-        /// 否则「天气比 glb 先返回」时注入丢失、天气永远停在默认晴天。
-        private func installReadyHook(on webView: WKWebView) {
-            let js = "window.onCar3DReady=function(){if(window.Car3D){"
+        /// 1.25：本地 carlocal:// 加载极快，钩子必须在 makeUIView 里用
+        /// WKUserScript(atDocumentStart:) 提前注入，不能等 didFinish 再装，否则会错过 ready。
+        static func readyHookSource() -> String {
+            return "window.onCar3DReady=function(){if(window.Car3D){"
                 + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
                 + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);"
                 + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}"
                 + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){}"
                 + "};"
-            webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             self.webView = webView
-            // 先装就绪钩子，再推当前缓存：此刻脚本多半还没加载，赋值会成功、注入被短路，
-            // 等 onCar3DReady 触发时由钩子完成真正的注入。
-            installReadyHook(on: webView)
+            // 兜底：注入缓存状态与暂停标记（钩子已在 documentStart 装好）
             sync(lastState)
             setWeather(lastWeather)
             setWrap(lastWrap)
+            setPaused(wantPaused)
             // 缓存秒开兜底：页面可能在本方法执行前就 ready 了（onCar3DReady 已错过），
             // 这里主动查一次，避免开屏永远等不到信号。
             webView.evaluateJavaScript(
@@ -163,6 +168,11 @@ struct CloudCar3DView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        // 1.25：本地资源协议 + 提前注入就绪钩子
+        config.setURLSchemeHandler(CarLocal3DAssetHandler(), forURLScheme: CarLocal3DAssetHandler.scheme)
+        config.userContentController.addUserScript(
+            WKUserScript(source: Coordinator.readyHookSource(),
+                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // 1.23：注册就绪回调通道，viewer.js 的 onCar3DReady 会 postMessage 过来
         config.userContentController.add(context.coordinator, name: "car3dReady")
         context.coordinator.onReady = onReady
@@ -200,6 +210,10 @@ struct CloudCar3DView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onReady = onReady
+        if context.coordinator.wantPaused != paused {
+            context.coordinator.wantPaused = paused
+            context.coordinator.setPaused(paused)
+        }
         let desired = urlString
         if webView.url?.absoluteString != desired {
             load(webView)
@@ -220,10 +234,8 @@ struct CloudCar3DView: UIViewRepresentable {
         }
     }
 
-    private var urlString: String {
-        // weather 不放 URL：天气变化走 JS setWeather 实时切换，避免重载页面重新下载 glb。
-        // 首屏天气由 Coordinator.didFinish 里补发 setWeather(lastWeather) 保证。
-        var url = Self.baseURL + "?sharecode=\(Self.shareCode)&model=\(modelCode)&v=\(Self.assetVer)"
+        // 1.25：走内置 carlocal://，不再有网络往返；weather 仍走 JS 实时切换避免重载
+        var url = Self.localBaseURL + modelCode
         if let r = introStageRect, r.width > 0, r.height > 0 {
             let screen = UIScreen.main.bounds
             url += "&intro=1"
@@ -237,10 +249,7 @@ struct CloudCar3DView: UIViewRepresentable {
 
     private func load(_ webView: WKWebView) {
         guard let url = URL(string: urlString) else { return }
-        // 1.22 加载提速：改用协议缓存，让 3MB+ 的 GLB / 环境贴图走 HTTP 缓存。
-        // 破缓存交给 URL 里的 v=assetVer（改 viewer.js/贴图时递增即可），
-        // 不再每次 reloadIgnoringLocalCacheData 强制重下全部资源。
-        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 20))
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10))
     }
 
     /// 组装车况字典（键名与 viewer.js 的 sync 对应；只传车门，动画名不存在时 JS 端会忽略）

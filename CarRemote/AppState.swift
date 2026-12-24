@@ -40,6 +40,8 @@ final class AppState: ObservableObject {
     }
     @Published var status: CarStatus?
     @Published var statusUpdatedAt: Date?
+    /// 1.25：全屏驶入开屏播放中，主页车模 WebView 暂停渲染，避免双 3D 实例争 GPU 掉帧
+    @Published var introPlaying = false
     /// 1.24：主页车模舞台在屏幕坐标系中的 frame，供全屏开屏把车精确停到同一位置
     @Published var carStageRect: CGRect = .zero
     @Published var isRefreshing = false

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>云端车模</title>
+<style>
+  /* 1.24.2：主页车模场景完全透明，直接融进 App 白色界面，不再出现深色方块补丁；
+     全屏开屏 intro 仍用深色影棚（黑底 + 红色 S 标）。 */
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;}
+  body.intro{background:radial-gradient(ellipse 105% 88% at 50% 40%,
+          #262932 0%, #121419 55%, #060709 100%);}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
+  /* 1.15.7：touch-action:none 交给 three OrbitControls 接管拖动/捏合 */
+  #cv{width:100%;height:100%;display:block;touch-action:none;}
+  #hint{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));text-align:center;
+        font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:rgba(120,120,130,.50);pointer-events:none;z-index:6;}
+  /* 1.15.7 关键修复：遮罩淡出后必须 pointer-events:none，否则透明遮罩仍盖在 canvas 上吞掉拖动 */
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+           font:14px -apple-system,sans-serif;color:#9aa0aa;transition:opacity .3s;pointer-events:none;z-index:7;}
+  #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;
+       text-align:center;font:13px -apple-system,sans-serif;color:#c0392b;z-index:8;}
+  /* ===== 1.15.7 天气场景层：整层不吃手势，太阳/乌云/雨/雪用轻量 DOM 动画 ===== */
+  #wx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4;}
+  .wx-sun{position:absolute;top:6px;right:12px;width:40px;height:40px;
+          filter:drop-shadow(0 2px 7px rgba(255,170,0,.55));animation:wxsun 26s linear infinite;}
+  @keyframes wxsun{to{transform:rotate(360deg)}}
+  .wx-cloud{position:absolute;top:-4px;left:50%;transform:translateX(-50%);
+            width:120px;height:52px;opacity:.9;animation:wxfloat 7s ease-in-out infinite alternate;}
+  @keyframes wxfloat{from{margin-left:-8px}to{margin-left:8px}}
+  .wx-drop{position:absolute;top:-8%;width:2px;height:14px;border-radius:2px;
+           background:linear-gradient(180deg,rgba(120,170,230,0),rgba(90,140,210,.85));
+           animation:wxfall linear infinite;}
+  .wx-flake{position:absolute;top:-8%;border-radius:50%;background:#fff;
+            box-shadow:0 0 3px rgba(160,190,230,.9);animation:wxdrift linear infinite;}
+  @keyframes wxfall{0%{transform:translateY(-10%);opacity:0}8%{opacity:.85}100%{transform:translateY(112vh);opacity:.15}}
+  @keyframes wxdrift{0%{transform:translate(0,-10%);opacity:0}8%{opacity:.95}100%{transform:translate(30px,112vh);opacity:.25}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="wx"></div>
+<div id="hint">拖动旋转 · 双指缩放</div>
+<div id="loading">车模加载中…</div>
+<div id="err"></div>
+
+<script>
+// WorkBuddy 托管平台要求每个子资源请求都带 sharecode，否则 403「链接不完整」。
+// 从当前 URL 提取 sharecode，拼到所有资源路径上；本地 file/http 无 sharecode 时原样使用。
+window.__SC__ = (function () {
+  var m = new URLSearchParams(location.search).get('sharecode');
+  return m ? '?sharecode=' + encodeURIComponent(m) : '';
+})();
+// 资源版本：改了 viewer.js 取景算法后递增，拼到子资源 URL 上强制绕过缓存。
+window.__V__ = new URLSearchParams(location.search).get('v') || '20261205d';
+function loadScript(src) {
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    var sep = (src.indexOf('?') >= 0 ? '&' : '?');
+    s.src = src + sep + 'v=' + encodeURIComponent(window.__V__) +
+            (window.__SC__ ? sep + window.__SC__.slice(1) : '');
+    s.onload = resolve; s.onerror = function () { reject(new Error('load fail: ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+(function boot() {
+  var qs = new URLSearchParams(location.search);
+  var MODELS = {
+    C211:'c211', C236:'c236', C281:'c281', 'C281_P':'c281phev',
+    C589:'c589', 'C589_P':'c589phev', CD569:'cd569',
+    S202:'s202', S203:'s203', 'S203_P':'s203phev',
+    S311:'s311', 'S311_P':'s311phev', S311MCA:'s311mca', S311MCA1PHEV:'s311mca1phev'
+  };
+  // 与 JS 并行预取 GLB：省掉「6 个脚本串行 → 才发 3~6MB GLB」的整段等待
+  var code = (qs.get('model') || 'C211').toUpperCase();
+  var key = MODELS[code] || MODELS[code] || code.toLowerCase();
+  var glbURL = '3D/' + key + '.glb' + (window.__SC__ ? (window.__SC__.indexOf('?') >= 0 ? '&' : '?') + window.__SC__.slice(1) : '');
+  fetch(glbURL).then(function (r) {
+    if (!r.ok) throw new Error('glb ' + r.status);
+    return r.arrayBuffer();
+  }).then(function (buf) {
+    window.__GLB_PRELOAD__ = { url: glbURL, data: buf };
+  }).catch(function () {});
+
+  // 1.24.1：6 个 three.js 脚本合并为单个 bundle.min.js，一次请求省 5 个 RTT
+  loadScript('bundle.min.js').catch(function (e) {
+    var errBox = document.getElementById('err');
+    if (errBox) { errBox.style.display = 'flex'; errBox.textContent = '资源加载失败：' + e.message; }
+  });
+})();
+</script>
+</body>
+</html>

@@ -105,6 +105,7 @@ struct FullScreenDriveInView: View {
         .contentShape(Rectangle())
         .onTapGesture { dismissNow() }   // 轻点随时跳过
         .onAppear {
+            appState.introPlaying = true
             withAnimation(.easeOut(duration: 0.35)) { hudOpacity = 1 }
             // 等主页车模舞台上报真实坐标；若车况接口慢，超时用估算值兜底
             resolveStageRect()
@@ -121,6 +122,7 @@ struct FullScreenDriveInView: View {
                 resolvedRect = rect
             }
         }
+        .onDisappear { appState.introPlaying = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("驶入开场动画，轻点可跳过")
     }
@@ -185,6 +187,7 @@ struct FullScreenDriveInView: View {
     private func dismissNow() {
         guard phase != .fading else { return }
         phase = .fading
+        appState.introPlaying = false
         withAnimation(.easeInOut(duration: 0.55)) {
             blackOpacity = 0
             hudOpacity = 0
