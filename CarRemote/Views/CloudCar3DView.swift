@@ -234,6 +234,7 @@ struct CloudCar3DView: UIViewRepresentable {
         }
     }
 
+    private var urlString: String {
         // 1.25：走内置 carlocal://，不再有网络往返；weather 仍走 JS 实时切换避免重载
         var url = Self.localBaseURL + modelCode
         if let r = introStageRect, r.width > 0, r.height > 0 {
