@@ -781,6 +781,9 @@ public final class Car3DView: UIView {
         // 座舱第一视角是固定机位，任何轨道取景重算都不得覆盖它。
         guard viewMode == .exterior else { return }
         guard let camera = cameraEntity else { return }
+        // 1.1.4-b109：旋转时按当前角度闭式求解最小可行半径，保证整车完整入画。
+        let radius = autoFrame ? fittedRadius() : orbitRadius
+        orbitRadius = radius
         let ce = cos(orbitElevation)
         var target = orbitTarget
         if let intro = introStageRect, intro.height > 0 {
