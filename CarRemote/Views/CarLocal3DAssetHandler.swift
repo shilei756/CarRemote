@@ -51,6 +51,12 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
                 if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
             }
         }
+        // 车皮贴图直接复用 App 已有的 Resources/Wraps（同名 20 张，避免重复入包）
+        if dir.hasSuffix("textures/wraps") || dir == "Wraps" {
+            for sub in ["Wraps", nil] {
+                if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
+            }
+        }
         // 其余资源在 Resources/Cloud3D（XcodeGen 可能保留目录，也可能拍平到 Bundle 根）
         for candidate in ["Cloud3D/\(clean)", clean] {
             if let root = bundle.resourceURL,
