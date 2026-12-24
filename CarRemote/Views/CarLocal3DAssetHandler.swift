@@ -42,29 +42,34 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
         let clean = rel.isEmpty ? "index.html" : rel
         let ns = clean as NSString
         let dir = ns.deletingLastPathComponent
-        let name = ns.deletingPathExtension
+        // 关键：必须先取 lastPathComponent 再删扩展名。
+        // 直接对 "3D/c211.glb" 调 deletingPathExtension 会得到 "3D/c211"，
+        // 而 XcodeGen 把资源拍平到 Bundle 根（实际文件是 c211.glb），导致 GLB/贴图全部 404。
+        let name = (ns.lastPathComponent as NSString).deletingPathExtension
         let ext = ns.pathExtension.lowercased()
+        let flatFile = name + "." + ext
         let bundle = Bundle.main
 
-        // GLB 已随 App 内置在 Resources/3DModel/Gallery
-        if dir.hasPrefix("3D") || ext == "glb" {
-            for sub in ["3DModel/Gallery", "Gallery", nil] {
-                if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
-            }
-        }
-        // 车皮贴图直接复用 App 已有的 Resources/Wraps（同名 20 张，避免重复入包）
-        if dir.hasSuffix("textures/wraps") || dir == "Wraps" {
-            for sub in ["Wraps", nil] {
-                if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
-            }
-        }
-        // 其余资源在 Resources/Cloud3D（XcodeGen 可能保留目录，也可能拍平到 Bundle 根）
-        for candidate in ["Cloud3D/\(clean)", clean] {
+        // 1) 先按相对路径直查（XcodeGen 保留目录结构时）
+        for candidate in ["Cloud3D/\(clean)", clean, "Cloud3D/\(flatFile)", flatFile] {
             if let root = bundle.resourceURL,
                FileManager.default.fileExists(atPath: root.appendingPathComponent(candidate).path) {
                 return root.appendingPathComponent(candidate)
             }
         }
+        // 2) GLB 在 Resources/3DModel/Gallery，或拍平到 Bundle 根
+        if dir.hasPrefix("3D") || ext == "glb" {
+            for sub in ["3DModel/Gallery", "Gallery", nil] {
+                if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
+            }
+        }
+        // 3) 车皮贴图复用 App 已有的 Resources/Wraps（10 款卡通皮，避免重复入包）
+        if dir.hasSuffix("textures/wraps") || dir == "Wraps" {
+            for sub in ["Wraps", nil] {
+                if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
+            }
+        }
+        // 4) 其余资源在 Cloud3D 或拍平到 Bundle 根
         for sub in ["Cloud3D/\(dir)", dir, "Cloud3D", nil] {
             let subOpt: String? = (sub?.isEmpty == true) ? nil : sub
             if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: subOpt) { return u }

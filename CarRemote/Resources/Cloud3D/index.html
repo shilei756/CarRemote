@@ -74,7 +74,10 @@ function loadScript(src) {
   // 与 JS 并行预取 GLB：省掉「6 个脚本串行 → 才发 3~6MB GLB」的整段等待
   var code = (qs.get('model') || 'C211').toUpperCase();
   var key = MODELS[code] || MODELS[code] || code.toLowerCase();
-  var glbURL = '3D/' + key + '.glb' + (window.__SC__ ? (window.__SC__.indexOf('?') >= 0 ? '&' : '?') + window.__SC__.slice(1) : '');
+  // 1.25.1：window.__SC__ 本身已是 '?sharecode=...'（或空串），直接拼接。
+  // 之前误用 '&' + __SC__.slice(1) 生成 '3D/c211.glb&sharecode=...' → 404，
+  // 导致预取结果永远与 viewer.js 的 fileFor() 不匹配，并行预取失效、GLB 被重下。
+  var glbURL = '3D/' + key + '.glb' + window.__SC__;
   fetch(glbURL).then(function (r) {
     if (!r.ok) throw new Error('glb ' + r.status);
     return r.arrayBuffer();
