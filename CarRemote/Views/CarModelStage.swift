@@ -691,7 +691,7 @@ struct CarVisual3DStage: View {
                 #if CAKOCHE
                 .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 300 : 260))
                 #else
-                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 320 : 280))
+                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310))
                 #endif
 
                 HStack(alignment: .top) {

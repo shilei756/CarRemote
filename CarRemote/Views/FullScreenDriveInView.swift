@@ -133,8 +133,8 @@ struct FullScreenDriveInView: View {
             resolvedRect = appState.carStageRect
         } else {
             // 车况未回来时的估算落位：导航栏 + 顶部行下方、280pt 高
-            let w = UIScreen.main.bounds.width - 40
-            resolvedRect = CGRect(x: 20, y: 118, width: w, height: 280)
+            let w = UIScreen.main.bounds.width - 24
+            resolvedRect = CGRect(x: 12, y: 118, width: w, height: 310)
         }
     }
 

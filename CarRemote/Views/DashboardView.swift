@@ -448,7 +448,7 @@ struct DashboardView: View {
     /// 这样窗口级「界面大小」缩放时，车模的宽与高按同一比例一起缩小，
     /// 不会出现「自适应宽度不缩、固定 200pt 高度缩了」导致车模被压扁。
     private func carModelContent(status: CarStatus, isCockpit: Bool) -> some View {
-        let stageWidth = UIScreen.main.bounds.width - 40
+        let stageWidth = UIScreen.main.bounds.width - 24
         let style = settings.carModelStyle
         // 1.8.0：座舱模型与车外模型不同的车型（UNI-V c281 / 三代逸动 c589，
         // 座舱统一改用白逸动 c211 完整内饰），把「车外」与「座舱」拆成两个
