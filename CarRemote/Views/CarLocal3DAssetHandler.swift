@@ -59,7 +59,7 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
             }
         }
         for sub in ["Cloud3D/\(dir)", dir, "Cloud3D", nil] {
-            let subOpt: String? = sub.isEmpty ? nil : sub
+            let subOpt: String? = (sub?.isEmpty == true) ? nil : sub
             if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: subOpt) { return u }
         }
         return nil
