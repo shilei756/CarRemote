@@ -37,7 +37,7 @@ concurrency:
 jobs:
   build-ipa:
     name: 编译并导出 IPA
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 45
     steps:
       - name: 检出代码
