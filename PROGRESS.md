@@ -88,3 +88,8 @@
 - 根因：1.26 的「高清快照」是白底 JPEG（`snapshot()` 填 `#ffffff` + `toDataURL('image/jpeg')`），切 Tab 重建视图时 `.task` 重新读出快照并先显示，白底盖住页面背景形成矩形；同时 WKWebView 的 `underPageBackgroundColor` 默认白色。
 - 修复：`bundle.min.js` 的 `snapshot()` 改为 `renderer.render` 后直接 `canvas.toDataURL('image/png')`（透明 PNG，不铺白底）；`Car3DSnapshotCache` 缓存后缀 `.jpg→.png`、参数 `jpegData→pngData`；`CloudCar3DView.captureSnapshot` 解析 png dataURL，并设置 `webView.underPageBackgroundColor = .clear`；`snapshotCacheKey` 加 `_p3` 使旧白底缓存覆盖安装后立即失效。
 - 资源版本 `20261225d`，App 版本 1.27.3 / build 148。
+
+### 2026-12-25 20:56 · 会话C（1.27.3 出包完成）
+- 构建 `51786824175` success（排队约 10 分钟后开始，编译 2m49s），产物 `CarRemote-1.27.3-b287-20261225-1255-7e54ef5.ipa`（44MB，1.27.3 / build 148）。
+- 已核验 IPA 内含 `bundle.min.js` 的 `toDataURL('image/png')` / `resize(resetCam)` / `if (!driveIn) return;`，`index.html` 资源版本 `20261225d`，以及 `plateart.js`、`plate.css`、`plate-preview.html`、`ga36_han.ttf`、`ga36_lat.ttf`、`indian_gray.png`。
+- 交付文件：`/workspace/CarRemote-1.27.3-去除白底框-b287.ipa`
