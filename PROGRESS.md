@@ -70,3 +70,10 @@
 - 构建 `51782943290` success，产物 `CarRemote-1.27.1-b285-20261225-1218-bfc9f59.ipa`（44MB，1.27.1 / build 146）。
 - 已几何验证 c211/s311 牌照框 zPlane 与车身保险杠贴合（c211 前牌 z=2.392 / 后牌 z=-2.321，slope≈0.018）；字体文件由 carlocal:// 拍平映射正常命中 Bundle 根。
 - 交付文件：`/workspace/CarRemote-1.27.1-车牌修正与防滑动-b285.ipa`
+
+### 2026-12-25 20:25 · 会话C（1.27.2 旋转复位修复 + 印第安斯灰车皮）
+- 真机反馈：云端车模一摸就恢复默认姿态，无法旋转一周。
+- 根因：`bundle.min.js` 在 canvas 的 pointerdown/touchstart 上无条件调用 `cancelDriveIn()`，其内部 `resize()` → `fitDistance(true)` 会执行 `camera.position.copy(target + CAM_DIR * radius)`，把相机硬拉回默认角度。
+- 修复：`cancelDriveIn()` 开头 `if (!driveIn) return`；`resize(resetCam)` 增加「不复位相机」模式，`cancelDriveIn` 结束入场时调 `resize(false)` 只升像素密度；窗口尺寸变化仍 `resize(true)` 保持横竖屏取景。已函数级模拟验证：首次触摸/再次触摸 cameraSet=0，窗口 resize cameraSet=1。
+- 新增「印第安斯灰」：生成 `Resources/Wraps/indian_gray.png`（1024×512 冷调金属银灰、上下对称渐变+细颗粒，避免 UV 翻转差异），`CarWrapStyle.trendy` 新增 `indian_gray` 项，本地/云端两端共用贴图直接生效。
+- 资源版本升 `20261225c`，App 版本 1.27.2 / build 147。

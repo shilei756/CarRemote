@@ -37,6 +37,7 @@ public enum CarWrapStyle {
         Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", group: 2),
         Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", group: 2),
         Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", group: 2),
+        Wrap(id: "indian_gray", name: "印第安斯灰", subtitle: "冷调金属银灰，细腻高级", textureName: "indian_gray", group: 2),
     ]
 
     /// 全部涂装（1.22 起仅卡通个性，兼容旧调用）

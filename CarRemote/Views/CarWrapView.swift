@@ -1,7 +1,7 @@
 import SwiftUI
 import CarCore
 
-// MARK: - 1.22 个性车皮（10 款卡通个性 + 轮毂 + 刹车钳）
+// MARK: - 1.22 个性车皮（11 款个性涂装含印第安斯灰 + 轮毂 + 刹车钳）
 /// 对标截图：纯色车身 + 车门/引擎盖大图案贴花。本地 RealityKit 与云端 three.js
 /// 共用 CarWrapStyle 定义与同名贴图，切换后两端车模同步更新。
 /// 车身 / 轮毂 / 卡钳三大块可折叠。
@@ -28,7 +28,7 @@ struct CarWrapView: View {
                         .foregroundStyle(WebTheme.faint)
                 }
 
-                // 车身涂装（可折叠，1.22 仅保留最初 10 款卡通个性皮）
+                // 车身涂装（可折叠，1.27.2 起含印第安斯灰金属漆）
                 foldSection(title: "车身涂装", system: "car.fill",
                             isExpanded: $expandBody,
                             badge: "\(CarWrapStyle.trendy.count) 款") {
