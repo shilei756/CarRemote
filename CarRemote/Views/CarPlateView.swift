@@ -18,7 +18,7 @@ struct CarPlateView: View {
     private let modelCode: String
 
     init() {
-        let code = SharedStore.loadSettings().carModelStyle.model3DName
+        let code = SharedStore.loadSettings().carModelStyle.model3DName ?? "c211.glb"
         modelCode = code
         _tune = State(initialValue: CarPlateConfig.loadTune(modelCode: code))
     }
