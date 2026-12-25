@@ -93,3 +93,9 @@
 - 构建 `51786824175` success（排队约 10 分钟后开始，编译 2m49s），产物 `CarRemote-1.27.3-b287-20261225-1255-7e54ef5.ipa`（44MB，1.27.3 / build 148）。
 - 已核验 IPA 内含 `bundle.min.js` 的 `toDataURL('image/png')` / `resize(resetCam)` / `if (!driveIn) return;`，`index.html` 资源版本 `20261225d`，以及 `plateart.js`、`plate.css`、`plate-preview.html`、`ga36_han.ttf`、`ga36_lat.ttf`、`indian_gray.png`。
 - 交付文件：`/workspace/CarRemote-1.27.3-去除白底框-b287.ipa`
+
+### 2026-12-25 21:02 · 会话C（1.27.4 修复切 Tab 回来「双车分身」）
+- 真机反馈：点其他页面再回首页，车模区出现两辆车重叠（一张斜角淡影 + 一辆正面实时车模）。
+- 根因：1.27.3 把快照改成透明 PNG 后，快照层不再被白底盖住，暴露出显示开关竞态——`CarModelStage` 的 `.task(id: snapshotCacheKey)` 在视图重新出现时重新读取缓存并写 `showCachedSnapshot = true`，而 `CloudCar3DView` 的 `onReady` 只触发一次（Coordinator `didFireReady` 一次性），之后再没人关掉快照，于是透明快照永久叠在实时 WebGL 车模上。
+- 修复：删除 `showCachedSnapshot`，改为单一真值 `cloud3DReady`（初始 false）；快照显示条件 `if let shot = cachedSnapshot, !cloud3DReady`，`.task` 只刷新 `cachedSnapshot` 不碰显示状态；`onReady` 置 `cloud3DReady = true`，同时给 `CloudCar3DView` 加 `.opacity(cloud3DReady ? 1 : 0)`，准备阶段只显示快照、就绪后瞬时切到实时车模，全程零叠加。
+- App 版本 1.27.4 / build 149。

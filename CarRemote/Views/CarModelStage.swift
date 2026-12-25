@@ -537,7 +537,9 @@ struct CarVisual3DStage: View {
     @State private var wrapRev = 0
     /// 1.26：高清快照缓存 —— 上次渲染出的高清图先秒开显示，3D 就绪后无缝替换
     @State private var cachedSnapshot: UIImage? = nil
-    @State private var showCachedSnapshot: Bool = true
+    /// 1.27.4：云端 3D 是否已就绪。快照显示条件唯一由它决定，
+    /// 杜绝 .task 在就绪回调之后再打开快照导致「双车分身」。
+    @State private var cloud3DReady: Bool = false
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
@@ -631,12 +633,12 @@ struct CarVisual3DStage: View {
                     if cloudCar3D && show3D && !cockpitInterior && !cockpitOverride,
                        let name = activeModelName, name.hasSuffix(".glb") {
                         ZStack {
-                            // 1.26：本地缓存的高清快照先秒开，3D 就绪后淡出 —— 不用每次重新渲染
-                            if let shot = cachedSnapshot, showCachedSnapshot {
+                            // 1.27.4：快照只在「3D 尚未就绪」时作为占位出现；
+                            // 就绪后立刻从视图层级移除，绝不与实时车模叠加成分身。
+                            if let shot = cachedSnapshot, !cloud3DReady {
                                 Image(uiImage: shot)
                                     .resizable()
                                     .scaledToFit()
-                                    .transition(.opacity)
                             }
                             CloudCar3DView(
                                 modelCode: name.replacingOccurrences(of: ".glb", with: ""),
@@ -646,20 +648,21 @@ struct CarVisual3DStage: View {
                                 weather: carWeather,
                                 carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap()),
                                 onReady: {
-                                    withAnimation(.easeOut(duration: 0.28)) { showCachedSnapshot = false }
+                                    cloud3DReady = true
                                 },
                                 paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false),
                                 snapshotKey: snapshotCacheKey(modelName: name)
                             )
                             .id("cloud3d-\(name)")
+                            // 就绪前隐藏 WebView，避免空页面/底层色透出；就绪后瞬时显示
+                            .opacity(cloud3DReady ? 1 : 0)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(style.displayName)云端三维车模，可拖动旋转")
                         }
                         .task(id: snapshotCacheKey(modelName: name)) {
-                            // 读取本地高清快照（若有）作为占位，秒开
+                            // 只更新缓存图，不碰显示开关；显示与否唯一由 cloud3DReady 决定
                             let key = snapshotCacheKey(modelName: name)
                             cachedSnapshot = Car3DSnapshotCache.load(key: key)
-                            showCachedSnapshot = cachedSnapshot != nil
                         }
                     }
                     // 座舱态一律启用座舱专用模型（可能是白逸动 c211），
