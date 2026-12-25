@@ -8,6 +8,12 @@ private struct CarStageRectKey: PreferenceKey {
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
+/// 1.26：顶部标题行高度 —— 3D 舞台要上移覆盖标题区，做成「红线以上整块舞台」
+private struct HeaderHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// 「查询车况」即时反馈条的文案与状态
 private struct RefreshFeedback: Equatable {
     enum Kind: String { case loading, success, failure }
@@ -79,6 +85,8 @@ struct DashboardView: View {
     @State private var weatherPreview: String = SharedStore.weatherPreview
     /// 1.16.3：车况栏卡片在屏幕坐标的 frame，作为雨-water花/雪堆积落点（含卡片宽度）
     @State private var weatherImpactRect: CGRect = .zero
+    /// 1.26：顶部标题行高度（车模舞台上移覆盖标题区用）
+    @State private var headerHeight: CGFloat = 0
     /// 1.18.0：后台行车轨迹采样由 AppState 登录后常驻启动，不再依赖点火信号。
     /// 这样关闭软件也能记录，事后用车联网行程时间窗口裁剪出真实轨迹。
 
@@ -173,11 +181,40 @@ struct DashboardView: View {
                         // 1.11.7：整体上移（6 → 2）。ScrollView 默认遵守安全区，
                         // 顶部按键不会与状态栏/灵动岛重合，无需再手动加状态栏高度（会重复留白）。
                         .padding(.top, 2)
+                        // 1.26：标题行浮在 3D 舞台之上（舞台铺满整块区域，标题仍是可点控件）
+                        .zIndex(2)
+                        // 1.26：测量标题行高度，供车模舞台上移覆盖用
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(key: HeaderHeightKey.self, value: geo.size.height)
+                            }
+                        )
                         if let errorMessage = appState.errorMessage {
                             errorBanner(errorMessage)
                         }
                         if let status = appState.status {
+                            // 1.26：车模舞台铺满全屏宽度、并上移覆盖标题区 ——
+                            // 红线以上变成一整块「无边框舞台场景」：标题浮在场景上，
+                            // 3D 地板/倒影延伸到场景底部，彻底消除 WebView 的白色矩形框。
                             carStage(status: status)
+                                .frame(width: UIScreen.main.bounds.width)
+                                .offset(y: -(headerHeight + 12))
+                                .padding(.bottom, -(headerHeight + 12))
+                                .zIndex(1)
+                                // 1.24：上报舞台屏幕坐标（全宽大舞台），供全屏开屏落位对齐。
+                                // 舞台被整体上移了 (headerHeight+12)，上报时手工补偿成「视觉位置」。
+                                .background(
+                                    GeometryReader { geo in
+                                        let f = geo.frame(in: .global)
+                                        Color.clear.preference(
+                                            key: CarStageRectKey.self,
+                                            value: CGRect(x: f.minX,
+                                                          y: f.minY - (headerHeight + 12),
+                                                          width: f.width,
+                                                          height: UIScreen.main.bounds.height * 0.42)
+                                        )
+                                    }
+                                )
                             // 1.16.3：上报车况栏卡片的 frame（屏幕坐标），作为水花/积雪落点，
                             // 并将效果严格限制在卡片宽度内，不再画满整屏。
                             vehicleInfoCard(status: status)
@@ -218,6 +255,10 @@ struct DashboardView: View {
             // 1.24：同步主页车模舞台位置给全屏开屏落位
             .onPreferenceChange(CarStageRectKey.self) { rect in
                 if appState.carStageRect != rect { appState.carStageRect = rect }
+            }
+            // 1.26：记录标题行高度，供车模舞台上移覆盖（做成无边框舞台场景）
+            .onPreferenceChange(HeaderHeightKey.self) { h in
+                if abs(headerHeight - h) > 0.5 { headerHeight = h }
             }
             // 1.18.0：后台行车轨迹常驻采样由 AppState 登录后统一启动（见 startGpsSampling）
             .refreshable {
@@ -476,15 +517,12 @@ struct DashboardView: View {
                     doorsAndWindows: status.doorsAndWindows,
                     vehicleStarted: status.isVehicleStarted,
                     wheelsRolling: status.shouldRollWheels,
-                    car3DEnabled: true
+                    car3DEnabled: true,
+                    // 1.26：舞台加高（地板/倒影延伸到场景底部，与「拖动旋转」文字齐平）
+                    stageHeight: UIScreen.main.bounds.height * 0.42
                 )
-                .frame(width: stageWidth)
-                // 1.24：上报舞台屏幕坐标，供全屏开屏把车精确停到同一位置
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: CarStageRectKey.self, value: geo.frame(in: .global))
-                    }
-                )
+                // 1.26：铺满全屏宽度 —— 舞台即整块场景，不再是居中的白色矩形框
+                .frame(width: UIScreen.main.bounds.width)
                 // 只按车型 GLB 标识：切车型重建，切座舱视角不重建（只切相机）
                 // 1.14.6：附加主题 key，切漫画主题时重建车模以应用卡通材质
                 .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")

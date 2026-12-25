@@ -535,6 +535,9 @@ struct CarVisual3DStage: View {
     /// 1.19.0：车皮/轮毂/刹车钳变更后递增，作为本地车模 Representable 的 id 一部分，
     /// 触发重新解析 GLB 并把新涂装烘焙进材质（云端车模走 JS setWrap 实时切换）。
     @State private var wrapRev = 0
+    /// 1.26：高清快照缓存 —— 上次渲染出的高清图先秒开显示，3D 就绪后无缝替换
+    @State private var cachedSnapshot: UIImage? = nil
+    @State private var showCachedSnapshot: Bool = true
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
@@ -585,6 +588,14 @@ struct CarVisual3DStage: View {
     /// 是否为「我的爱车」GLB 官方模（拖拽参考该 App：横+纵向均可旋转）
     private var isGLBModel: Bool { activeModelName?.hasSuffix(".glb") == true }
 
+    /// 1.26：高清快照缓存 key（车型 + 车皮 + 轮毂 + 卡钳）——换装即自动失效重画
+    private func snapshotCacheKey(modelName: String) -> String {
+        let wrap = CarWrapStyle.safeWrapID(SharedStore.loadCarWrap())
+        let wheel = SharedStore.loadWheelStyle()
+        let caliper = SharedStore.loadCaliperColor()
+        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)"
+    }
+
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。
     /// 车库页等独立使用为 .standalone，不受影响。
     @Environment(\.carCockpitStage) private var cockpitStage
@@ -615,18 +626,37 @@ struct CarVisual3DStage: View {
                     // 车型代号从 glb 文件名取（c211.glb → C211，viewer.js 内部已做大小写/代号映射）。
                     if cloudCar3D && show3D && !cockpitInterior && !cockpitOverride,
                        let name = activeModelName, name.hasSuffix(".glb") {
-                        CloudCar3DView(
-                            modelCode: name.replacingOccurrences(of: ".glb", with: ""),
-                            doorsAndWindows: doorsAndWindows,
-                            lightsOn: model.lightsOn,
-                            wheelsSpinning: model.wheelsSpinning,
-                            weather: carWeather,
-                            carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap()),
-                            paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false)
-                        )
-                        .id("cloud3d-\(name)")
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(style.displayName)云端三维车模，可拖动旋转")
+                        ZStack {
+                            // 1.26：本地缓存的高清快照先秒开，3D 就绪后淡出 —— 不用每次重新渲染
+                            if let shot = cachedSnapshot, showCachedSnapshot {
+                                Image(uiImage: shot)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .transition(.opacity)
+                            }
+                            CloudCar3DView(
+                                modelCode: name.replacingOccurrences(of: ".glb", with: ""),
+                                doorsAndWindows: doorsAndWindows,
+                                lightsOn: model.lightsOn,
+                                wheelsSpinning: model.wheelsSpinning,
+                                weather: carWeather,
+                                carWrap: CarWrapStyle.safeWrapID(SharedStore.loadCarWrap()),
+                                onReady: {
+                                    withAnimation(.easeOut(duration: 0.28)) { showCachedSnapshot = false }
+                                },
+                                paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false),
+                                snapshotKey: snapshotCacheKey(modelName: name)
+                            )
+                            .id("cloud3d-\(name)")
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(style.displayName)云端三维车模，可拖动旋转")
+                        }
+                        .task(id: snapshotCacheKey(modelName: name)) {
+                            // 读取本地高清快照（若有）作为占位，秒开
+                            let key = snapshotCacheKey(modelName: name)
+                            cachedSnapshot = Car3DSnapshotCache.load(key: key)
+                            showCachedSnapshot = cachedSnapshot != nil
+                        }
                     }
                     // 座舱态一律启用座舱专用模型（可能是白逸动 c211），
                     // 车外态才用车型自己的 3D 资产；无资产时回退 2D 车图。

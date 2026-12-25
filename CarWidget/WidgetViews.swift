@@ -171,31 +171,17 @@ private struct QuickControlButtons: View {
     }
 }
 
-/// 实车图（跟随 App 里选的车型 + 车皮）
+/// 实车图（1.26 恢复静态图片模式：直接使用 Assets.xcassets 中的车型图，
+/// 不再使用主 App 离屏渲染的 3D 车模快照——后者在小组件里偶发裁切不全）。
 private struct WidgetCarImage: View {
     let style: CarModelStyle
     let isUnlocked: Bool
 
     private var imageName: String { style.sideImageName }
 
-    /// 1.20：主 App 用当前车型+车皮离屏渲染的图（存 App Group）；读不到回退原 2D 图。
-    private var wrappedImage: UIImage? {
-        guard let data = SharedStore.loadWidgetCarImage(
-            carStyle: style.rawValue,
-            wrap: SharedStore.loadCarWrap(),
-            wheel: SharedStore.loadWheelStyle(),
-            caliper: SharedStore.loadCaliperColor()
-        ) else { return nil }
-        return UIImage(data: data)
-    }
-
     var body: some View {
         Group {
-            if let img = wrappedImage {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            } else if UIImage(named: imageName) != nil {
+            if UIImage(named: imageName) != nil {
                 Image(imageName)
                     .resizable()
                     .aspectRatio(contentMode: .fit)

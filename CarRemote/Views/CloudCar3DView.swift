@@ -31,6 +31,11 @@ struct CloudCar3DView: UIViewRepresentable {
     var introStageRect: CGRect? = nil
     /// 1.25：开屏播放期间 / 主页滚动期间暂停 WebGL 渲染，避免两个 3D 实例争 GPU 掉帧
     var paused: Bool = false
+    /// 1.26：高清快照缓存 key（车型+车皮+轮毂+卡钳）。非空时：车模就绪后把当前画面
+    /// 存到 App 本地缓存，下次进控车页先用缓存图秒开，不必每次重新渲染。
+    var snapshotKey: String? = nil
+    /// 1.26：开屏（intro）模式下不写缓存 —— 开屏是深色影棚，缓存图与主页白底不一致
+    var isIntroStage: Bool = false
 
     // 1.25：云端同款 three.js 引擎与全部 GLB/贴图已内置 App，走 carlocal:// 本地协议，
     // 冷启动零网络等待，动画衔接不再受远端下载速度影响。
@@ -53,13 +58,35 @@ struct CloudCar3DView: UIViewRepresentable {
         var lastWeather: String = "clear"
         var lastWrap: String = "factory"
         var wantPaused: Bool = false
+        /// 1.26：高清快照缓存 key / 是否开屏场景
+        var snapshotKey: String? = nil
+        var isIntroStage: Bool = false
         /// 1.23：车模就绪回调，只触发一次
         var onReady: (() -> Void)?
         private var didFireReady = false
         private func fireReady() {
             guard !didFireReady else { return }
             didFireReady = true
+            // 1.26：就绪后截一张高清快照存本地（开屏场景不存，色调不一致）
+            if !isIntroStage { captureSnapshot(after: 1.2) }
             DispatchQueue.main.async { self.onReady?() }
+        }
+
+        /// 1.26：车模就绪后截一张高清画面存到本地缓存（下次冷启动秒开）
+        func captureSnapshot(after delay: TimeInterval) {
+            guard let webView, let key = snapshotKey else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak webView] in
+                guard let self, let webView else { return }
+                webView.evaluateJavaScript(
+                    "window.Car3D && window.Car3D.snapshot ? window.Car3D.snapshot(0.92) : null",
+                    completionHandler: { result, _ in
+                        guard let s = result as? String,
+                              s.hasPrefix("data:image/jpeg;base64,") else { return }
+                        let b64 = String(s.dropFirst("data:image/jpeg;base64;".count))
+                        guard let data = Data(base64Encoded: b64), data.count > 2000 else { return }
+                        Car3DSnapshotCache.save(jpegData: data, key: key)
+                    })
+            }
         }
 
         /// 1.15.9：车模区拖动拦截手势的空回调。手势本体只用于「占用」拖动，
@@ -176,6 +203,8 @@ struct CloudCar3DView: UIViewRepresentable {
         // 1.23：注册就绪回调通道，viewer.js 的 onCar3DReady 会 postMessage 过来
         config.userContentController.add(context.coordinator, name: "car3dReady")
         context.coordinator.onReady = onReady
+        context.coordinator.snapshotKey = snapshotKey
+        context.coordinator.isIntroStage = isIntroStage
         // 允许 file/https 混合；云端页本身是 https
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -185,6 +214,8 @@ struct CloudCar3DView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
+        webView.scrollView.isOpaque = false          // 1.26：彻底透明，杜绝白色矩形底
+        webView.layer.backgroundColor = UIColor.clear.cgColor
         webView.scrollView.isScrollEnabled = false   // WebView 自身不滚动
         webView.scrollView.bounces = false
 
@@ -210,6 +241,8 @@ struct CloudCar3DView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onReady = onReady
+        context.coordinator.snapshotKey = snapshotKey
+        context.coordinator.isIntroStage = isIntroStage
         if context.coordinator.wantPaused != paused {
             context.coordinator.wantPaused = paused
             context.coordinator.setPaused(paused)

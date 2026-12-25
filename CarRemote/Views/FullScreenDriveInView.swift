@@ -60,7 +60,9 @@ struct FullScreenDriveInView: View {
                             weather: "clear",
                             carWrap: wrapID,
                             onReady: { modelDidBecomeReady() },
-                            introStageRect: resolvedRect
+                            introStageRect: resolvedRect,
+                            // 1.26：开屏是深色影棚，不写入主页白底快照缓存
+                            isIntroStage: true
                         )
                     } else {
                         IntroLocalCarView(
