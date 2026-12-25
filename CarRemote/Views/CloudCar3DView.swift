@@ -12,6 +12,17 @@ import CarCore
 //  保留车况联动：把车门/车窗/灯光/车轮状态通过 JS 注入 window.Car3D.sync()。
 // =============================================================
 
+/// 1.27.1：WKWebView 子类，挂进窗口时立即通知 Coordinator 安装「滑动框」。
+/// SwiftUI 常在 makeUIView 之后才把视图挂进外层 ScrollView，仅靠 makeUIView 的
+/// 异步重试仍会漏装，导致滑车模带动整页滚动。
+private final class Car3DGuardWebView: WKWebView {
+    var onWindowAttached: (() -> Void)?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { onWindowAttached?() }
+    }
+}
+
 struct CloudCar3DView: UIViewRepresentable {
     /// 车型代号（c211 / s311 / c589 ...，与 Gallery glb 文件名一致）
     let modelCode: String
@@ -100,28 +111,38 @@ struct CloudCar3DView: UIViewRepresentable {
         /// cancelsTouchesInView=false 让触摸继续传给 JS 的 OrbitControls 旋转车模。
         @objc func carPanBlocked(_ gesture: UIPanGestureRecognizer) {}
 
-        /// 与 WKWebView 内部手势共存，保证 JS 仍能收到 touch 做车模旋转。
+        /// 1.27.1：车模拖动与外层页面滚动严格互斥，只允许与捏合缩放共存；
+        /// 否则 blocker 与 ScrollView.pan 同时识别，滑车模时页面仍会被带着滚。
+        weak var blocker: UIPanGestureRecognizer?
+        private var guardedScrolls: [ObjectIdentifier] = []
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === blocker, other is UIPanGestureRecognizer {
+                if other.view is UIScrollView { return false }
+            }
             return true
         }
 
-        /// 1.18.3「滑动框」：带重试地给外层 ScrollView 的 pan 加 toFail 依赖。
-        /// makeUIView 阶段 webView 尚未挂进 ScrollView 层级，必须等到 superview 链
-        /// 完整再找；最多重试 15 次（约 0.75s），找到即停。
-        private var scrollGuardInstalled = false
+        /// 1.18.3「滑动框」+ 1.27.1 加固：给所有祖先 UIScrollView 的 pan 加 toFail 依赖，
+        /// 且由 Car3DGuardWebView.didMoveToWindow / updateUIView 多次触发直到挂进层级。
         func installScrollGuard(on webView: WKWebView, blocker: UIPanGestureRecognizer, attempt: Int) {
-            guard !scrollGuardInstalled else { return }
+            self.blocker = blocker
+            var foundAny = false
             var node: UIView? = webView.superview
             while let cur = node {
-                if let scroll = cur as? UIScrollView {
-                    scroll.panGestureRecognizer.require(toFail: blocker)
-                    scrollGuardInstalled = true
-                    return
+                if let scroll = cur as? UIScrollView, scroll !== webView.scrollView {
+                    foundAny = true
+                    let key = ObjectIdentifier(scroll)
+                    if !guardedScrolls.contains(key) {
+                        scroll.panGestureRecognizer.require(toFail: blocker)
+                        guardedScrolls.append(key)
+                    }
                 }
                 node = cur.superview
             }
-            if attempt < 15 {
+            if foundAny { return }
+            if attempt < 25 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                     self?.installScrollGuard(on: webView, blocker: blocker, attempt: attempt + 1)
                 }
@@ -265,8 +286,12 @@ struct CloudCar3DView: UIViewRepresentable {
         context.coordinator.snapshotKey = snapshotKey
         context.coordinator.isIntroStage = isIntroStage
         // 允许 file/https 混合；云端页本身是 https
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = Car3DGuardWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        webView.onWindowAttached = { [weak coordinator = context.coordinator, weak webView] in
+            guard let coordinator, let webView, let blocker = coordinator.blocker else { return }
+            coordinator.installScrollGuard(on: webView, blocker: blocker, attempt: 0)
+        }
         context.coordinator.webView = webView
         context.coordinator.lastWeather = weather
         context.coordinator.lastWrap = carWrap.isEmpty ? "factory" : carWrap
@@ -317,6 +342,10 @@ struct CloudCar3DView: UIViewRepresentable {
         context.coordinator.onReady = onReady
         context.coordinator.snapshotKey = snapshotKey
         context.coordinator.isIntroStage = isIntroStage
+        // 1.27.1：视图层级被 SwiftUI 重建/迁移时兜底重装「滑动框」
+        if let blocker = context.coordinator.blocker {
+            context.coordinator.installScrollGuard(on: webView, blocker: blocker, attempt: 0)
+        }
         if context.coordinator.wantPaused != paused {
             context.coordinator.wantPaused = paused
             context.coordinator.setPaused(paused)

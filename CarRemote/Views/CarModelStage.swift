@@ -596,7 +596,8 @@ struct CarVisual3DStage: View {
         // 1.27：车牌变化也要换缓存 key，否则改完车牌仍显示旧快照
         let plate = CarPlateConfig.load()
         let plateTag = plate.on && plate.type != .none ? "\(plate.prov)\(plate.num)\(plate.type.rawValue)" : "off"
-        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)"
+        // 1.27.1：车牌坐标修正后加 _p2 让旧快照失效，避免覆盖安装仍显示错位车牌
+        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p2"
     }
 
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。
@@ -724,10 +725,16 @@ struct CarVisual3DStage: View {
                 }
                 // 1.15.5：用户反馈车模太小，进一步放大舞台（云端版 FOV 10 长焦 + 更高舞台）。
                 // 正式版车外 216 → 280pt、座舱 292 → 320pt；CAKOCHE 200 → 260pt。
+                // 1.27.1：首页「世界框」向上扩 48pt（只扩框，不改车模取景大小），
+                // 底边仍对齐原位置，下方状态胶囊与车况卡高度、位置完全不变；
+                // 视口上扩后页面滚动时下方卡片不再容易盖住车模。
                 #if CAKOCHE
                 .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 300 : 260))
                 #else
-                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310))
+                .frame(height: (stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310))
+                              + (stageHeight == nil ? 48 : 0))
+                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310),
+                       alignment: .bottom)
                 #endif
 
                 HStack(alignment: .top) {

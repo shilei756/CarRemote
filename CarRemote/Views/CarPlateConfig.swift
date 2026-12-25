@@ -49,7 +49,8 @@ struct CarPlateConfig: Codable, Equatable {
     static let didChangeTune = Notification.Name("carremote.didChangePlateTune")
 
     private static let storeKey = "carremote.plate"
-    private static let tunePrefix = "carremote.plate.tune."
+    /// 1.27.1：车身坐标修正后换新前缀，避免 1.27.0 的错误偏移微调叠加到新基准上
+    private static let tunePrefix = "carremote.plate.tune2."
 
     var maxLength: Int { type == .green ? 7 : 6 }
 

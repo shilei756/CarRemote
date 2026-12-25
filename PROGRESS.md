@@ -55,3 +55,13 @@
 - 提交：`b6fb476`（车牌系统）、`b5e5b7a`（修复 `model3DName` 可选解包编译错误）。
 - 构建：`51780890859` success，产物 `CarRemote-1.27.0-b284-20261225-1157-b5e5b7a.ipa`（44MB，CFBundleShortVersionString 1.27.0 / build 145），已核验内置 `plateart.js` / `plate.css` / `plate-preview.html` / `ga36_han.ttf` / `ga36_lat.ttf`。
 - 交付文件：`/workspace/CarRemote-1.27.0-车牌系统-b284.ipa`
+
+### 2026-12-25 20:12 · 会话C（1.27.1 车牌位置/清晰度 + 防滑动 + 世界框）
+- 真机反馈：车牌位置低 0.6m、不清晰、滑车模带动页面、世界框偏小易被遮挡。
+- 根因：岁岁长安把 model.position.y 设为 -0.6，PLATE_FIT 表是世界坐标；CarRemote 车模停在 y=0（车底 y=0），照搬导致车牌低 0.6m 落到保险杠下方，zPlane 采样不到车身点而回退 maxZ。
+- 改了什么：
+  - `bundle.min.js`：13 款 PLATE_FIT y 全部 +0.6 转为 CarRemote 车身坐标；降低反光膜叠加不透明度（0.60→0.22 / 0.35→0.14）防洗白；贴图 1536×489 → 2048×652。
+  - `index.html`：GA36 @font-face 内联进主样式表（原异步 link 导致 document.fonts.load 抢跑退回系统字体），资源版本升 20261225b。
+  - `CloudCar3DView.swift`：新增 Car3DGuardWebView 在 didMoveToWindow 装「滑动框」，对所有祖先 UIScrollView 加 require(toFail:) 并去重，blocker 与页面 pan 严格互斥，updateUIView 兜底重装。
+  - `CarModelStage.swift`：首页世界框向上扩 48pt（底边对齐不变、下方卡片位置与高度不变，车模取景大小由 computeFit 自动适配不变）；快照 key 加 _p2 使旧错位快照失效。
+  - `CarPlateConfig.swift`：微调存储前缀换 tune2. 避免旧偏移叠加；版本 1.27.1 / 146。

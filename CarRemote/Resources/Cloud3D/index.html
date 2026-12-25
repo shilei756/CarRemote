@@ -35,6 +35,10 @@
             box-shadow:0 0 3px rgba(160,190,230,.9);animation:wxdrift linear infinite;}
   @keyframes wxfall{0%{transform:translateY(-10%);opacity:0}8%{opacity:.85}100%{transform:translateY(112vh);opacity:.15}}
   @keyframes wxdrift{0%{transform:translate(0,-10%);opacity:0}8%{opacity:.95}100%{transform:translate(30px,112vh);opacity:.25}}
+  /* 1.27.1：GA36 字体必须在样式表解析阶段就声明，不能靠异步 link ——
+     否则 plateart.js 的 document.fonts.load 在 CSS 到达前就 resolve，车牌退回系统字体发虚。 */
+  @font-face{font-family:"GA36Lat";src:url("fonts/ga36_lat.ttf") format("truetype");font-weight:400 900;font-display:block}
+  @font-face{font-family:"GA36Han";src:url("fonts/ga36_han.ttf") format("truetype");font-weight:400 900;font-display:block}
 </style>
 </head>
 <body>
@@ -52,7 +56,7 @@ window.__SC__ = (function () {
   return m ? '?sharecode=' + encodeURIComponent(m) : '';
 })();
 // 资源版本：改了 viewer.js 取景算法后递增，拼到子资源 URL 上强制绕过缓存。
-window.__V__ = new URLSearchParams(location.search).get('v') || '20261225a';
+window.__V__ = new URLSearchParams(location.search).get('v') || '20261225b';
 function loadScript(src) {
   return new Promise(function (resolve, reject) {
     var s = document.createElement('script');
