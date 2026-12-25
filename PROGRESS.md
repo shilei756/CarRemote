@@ -65,3 +65,8 @@
   - `CloudCar3DView.swift`：新增 Car3DGuardWebView 在 didMoveToWindow 装「滑动框」，对所有祖先 UIScrollView 加 require(toFail:) 并去重，blocker 与页面 pan 严格互斥，updateUIView 兜底重装。
   - `CarModelStage.swift`：首页世界框向上扩 48pt（底边对齐不变、下方卡片位置与高度不变，车模取景大小由 computeFit 自动适配不变）；快照 key 加 _p2 使旧错位快照失效。
   - `CarPlateConfig.swift`：微调存储前缀换 tune2. 避免旧偏移叠加；版本 1.27.1 / 146。
+
+### 2026-12-25 20:19 · 会话C（1.27.1 出包完成）
+- 构建 `51782943290` success，产物 `CarRemote-1.27.1-b285-20261225-1218-bfc9f59.ipa`（44MB，1.27.1 / build 146）。
+- 已几何验证 c211/s311 牌照框 zPlane 与车身保险杠贴合（c211 前牌 z=2.392 / 后牌 z=-2.321，slope≈0.018）；字体文件由 carlocal:// 拍平映射正常命中 Bundle 根。
+- 交付文件：`/workspace/CarRemote-1.27.1-车牌修正与防滑动-b285.ipa`
