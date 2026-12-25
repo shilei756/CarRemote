@@ -105,8 +105,7 @@ struct RootView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var announcementCenter: AnnouncementCenter
     /// 1.23 全屏开屏：只在正式版、冷启动首次进入主界面时播放一次
-    @State private var showFullIntro = false
-    @State private var introPlayed = false
+    // 1.26.2：按用户要求取消启动全屏开场动画（红 S 标 + 驶入），冷启动直接进主页。
 
     var body: some View {
         Group {
@@ -123,24 +122,8 @@ struct RootView: View {
                         await announcementCenter.check()
                     } }
                     // 1.23 全屏驶入开屏：盖住整个屏幕（含 TabBar / 安全区），
-                    // 冷启动首次进入主界面播一次；车模 ready 后自动淡出。
-                    #if !CAKOCHE
-                    .overlay {
-                        if showFullIntro {
-                            FullScreenDriveInView(
-                                isShowing: $showFullIntro,
-                                stageRect: appState.carStageRect
-                            )
-                                .ignoresSafeArea()
-                                .zIndex(1000)
-                        }
-                    }
-                    .onAppear {
-                        guard !introPlayed else { return }
-                        introPlayed = true
-                        showFullIntro = true
-                    }
-                    #endif
+                    // 1.26.2：已移除启动全屏开场动画（FullScreenDriveInView），
+                    // 冷启动直接显示主页车模，不再播红 S 标 + 驶入动画。
                     // 公告弹窗挂在主界面分支：所有已登录用户可见，且没有任何入口
                     .sheet(item: Binding(
                         get: { announcementCenter.pending },
