@@ -50,3 +50,8 @@
   - `CarPlateView.swift` + `SettingsView.swift`「我的」→「车牌」入口：实时预览、不显示/蓝牌/绿牌、31 省份、7 列键盘（禁 I/O、第二位须字母）、前后牌 5 项微调与恢复默认。
   - 版本号 1.27.0 / build 145，`CarLocal3DAssetHandler` 补 ttf/css MIME。
 - 下一步：push main 触发 Actions 出包，交付 1.27.0 IPA 供真机验证。
+
+### 2026-12-25 19:58 · 会话C（1.27.0 出包完成）
+- 提交：`b6fb476`（车牌系统）、`b5e5b7a`（修复 `model3DName` 可选解包编译错误）。
+- 构建：`51780890859` success，产物 `CarRemote-1.27.0-b284-20261225-1157-b5e5b7a.ipa`（44MB，CFBundleShortVersionString 1.27.0 / build 145），已核验内置 `plateart.js` / `plate.css` / `plate-preview.html` / `ga36_han.ttf` / `ga36_lat.ttf`。
+- 交付文件：`/workspace/CarRemote-1.27.0-车牌系统-b284.ipa`
