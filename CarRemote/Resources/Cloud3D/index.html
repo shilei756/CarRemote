@@ -13,8 +13,6 @@
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
   /* 1.15.7：touch-action:none 交给 three OrbitControls 接管拖动/捏合 */
   #cv{width:100%;height:100%;display:block;touch-action:none;}
-  /* ===== 1.26 尾灯拖影层（2D canvas，独立于 WebGL）===== */
-  #trail{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;}
   #hint{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));text-align:center;
         font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:rgba(120,120,130,.45);pointer-events:none;z-index:6;}
   /* 1.15.7 关键修复：遮罩淡出后必须 pointer-events:none，否则透明遮罩仍盖在 canvas 上吞掉拖动 */
@@ -41,7 +39,6 @@
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas></div>
-<canvas id="trail"></canvas>
 <div id="wx"></div>
 <div id="hint">拖动旋转 · 双指缩放</div>
 <div id="loading">车模加载中…</div>

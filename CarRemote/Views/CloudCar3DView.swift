@@ -49,8 +49,14 @@ struct CloudCar3DView: UIViewRepresentable {
         /// viewer.js 就绪时通过 window.webkit.messageHandlers.car3dReady 回调到这里
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
-            guard message.name == "car3dReady" else { return }
-            fireReady()
+            if message.name == "car3dReady" {
+                fireReady()
+                return
+            }
+            // 1.26：车已停稳 → 截一张高清图存本地缓存
+            if message.name == "car3dSteady" {
+                captureSnapshot(after: 0.25)
+            }
         }
 
         weak var webView: WKWebView?
@@ -67,14 +73,12 @@ struct CloudCar3DView: UIViewRepresentable {
         private func fireReady() {
             guard !didFireReady else { return }
             didFireReady = true
-            // 1.26：就绪后截一张高清快照存本地（开屏场景不存，色调不一致）
-            if !isIntroStage { captureSnapshot(after: 1.2) }
             DispatchQueue.main.async { self.onReady?() }
         }
 
         /// 1.26：车模就绪后截一张高清画面存到本地缓存（下次冷启动秒开）
         func captureSnapshot(after delay: TimeInterval) {
-            guard let webView, let key = snapshotKey else { return }
+            guard let webView, let key = snapshotKey, !isIntroStage else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak webView] in
                 guard let self, let webView else { return }
                 webView.evaluateJavaScript(
@@ -173,6 +177,11 @@ struct CloudCar3DView: UIViewRepresentable {
                 + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}"
                 + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){}"
                 + "};"
+                // 1.26：车完全停稳（入场动画结束）时通知 App —— 此时截图才是最终画面，
+                // 用于本地高清快照缓存，避免把「行驶中」的帧存进缓存。
+                + "window.onCar3DSteady=function(){"
+                + "try{window.webkit.messageHandlers.car3dSteady.postMessage('steady');}catch(e){}"
+                + "};"
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -202,6 +211,8 @@ struct CloudCar3DView: UIViewRepresentable {
                          injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // 1.23：注册就绪回调通道，viewer.js 的 onCar3DReady 会 postMessage 过来
         config.userContentController.add(context.coordinator, name: "car3dReady")
+        // 1.26：车停稳通知（用于高清快照缓存时机）
+        config.userContentController.add(context.coordinator, name: "car3dSteady")
         context.coordinator.onReady = onReady
         context.coordinator.snapshotKey = snapshotKey
         context.coordinator.isIntroStage = isIntroStage
