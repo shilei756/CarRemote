@@ -596,8 +596,8 @@ struct CarVisual3DStage: View {
         // 1.27：车牌变化也要换缓存 key，否则改完车牌仍显示旧快照
         let plate = CarPlateConfig.load()
         let plateTag = plate.on && plate.type != .none ? "\(plate.prov)\(plate.num)\(plate.type.rawValue)" : "off"
-        // 1.27.1：车牌坐标修正后加 _p2 让旧快照失效，避免覆盖安装仍显示错位车牌
-        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p2"
+        // 1.27.3：改为透明 PNG 快照，换 _p3 让旧白底 JPEG 覆盖安装后立即失效
+        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p3"
     }
 
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。

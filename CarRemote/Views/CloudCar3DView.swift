@@ -99,10 +99,11 @@ struct CloudCar3DView: UIViewRepresentable {
                     "window.Car3D && window.Car3D.snapshot ? window.Car3D.snapshot(0.92) : null",
                     completionHandler: { result, _ in
                         guard let s = result as? String,
-                              s.hasPrefix("data:image/jpeg;base64,") else { return }
-                        let b64 = String(s.dropFirst("data:image/jpeg;base64;".count))
+                              s.hasPrefix("data:image/png;base64,"),
+                              let comma = s.firstIndex(of: ",") else { return }
+                        let b64 = String(s[s.index(after: comma)...])
                         guard let data = Data(base64Encoded: b64), data.count > 2000 else { return }
-                        Car3DSnapshotCache.save(jpegData: data, key: key)
+                        Car3DSnapshotCache.save(pngData: data, key: key)
                     })
             }
         }
@@ -315,6 +316,8 @@ struct CloudCar3DView: UIViewRepresentable {
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.isOpaque = false          // 1.26：彻底透明，杜绝白色矩形底
         webView.layer.backgroundColor = UIColor.clear.cgColor
+        // 1.27.3：WKWebView 底层默认白色（underPageBackgroundColor），透明页面会透出白框
+        if #available(iOS 15.0, *) { webView.underPageBackgroundColor = .clear }
         webView.scrollView.isScrollEnabled = false   // WebView 自身不滚动
         webView.scrollView.bounces = false
 

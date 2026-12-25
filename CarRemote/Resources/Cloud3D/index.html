@@ -56,7 +56,7 @@ window.__SC__ = (function () {
   return m ? '?sharecode=' + encodeURIComponent(m) : '';
 })();
 // 资源版本：改了 viewer.js 取景算法后递增，拼到子资源 URL 上强制绕过缓存。
-window.__V__ = new URLSearchParams(location.search).get('v') || '20261225c';
+window.__V__ = new URLSearchParams(location.search).get('v') || '20261225d';
 function loadScript(src) {
   return new Promise(function (resolve, reject) {
     var s = document.createElement('script');
