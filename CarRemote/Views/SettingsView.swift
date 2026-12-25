@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var settings: AppSettings = SharedStore.loadSettings()
+    /// 1.27：车牌摘要（与 3D 车模实时联动）
+    @State private var plateConfig: CarPlateConfig = CarPlateConfig.load()
     /// 1.15.9：云端/本地车模切换（与 CarModelStage 同键；默认云端更流畅）
     @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     // 1.11.3：「切换车型」默认折叠，点标题展开，只列车名不显示 2D 车图
@@ -84,6 +86,10 @@ struct SettingsView: View {
             // 车况自动识别车型后刷新本地设置副本的选中态
             .onReceive(NotificationCenter.default.publisher(for: SharedStore.didAutoModelStyle)) { _ in
                 if SharedStore.modelAuto { settings = SharedStore.loadSettings() }
+            }
+            // 1.27：车牌设置页改完即时刷新「我的」页摘要
+            .onReceive(NotificationCenter.default.publisher(for: CarPlateConfig.didChange)) { _ in
+                plateConfig = CarPlateConfig.load()
             }
         }
         .tint(WebTheme.blue)
@@ -252,6 +258,19 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("打开 3D 车模库")
+            rowDivider
+            // 1.27：车牌设置（参照岁岁长安，入口放在「我的」页；实时贴到 3D 车模前后保险杠）
+            linkRow(symbol: "car.fill", tint: WebTheme.blue,
+                    title: "车牌", subtitle: "更换 3D 车模上的车牌，只在本机显示",
+                    trailing: {
+                Text(plateConfig.summary)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(WebTheme.blue)
+                    .lineLimit(1)
+            }) {
+                CarPlateView()
+            }
+            .accessibilityLabel("车牌设置，当前\(plateConfig.summary)")
             rowDivider
             // 1.16.1：正式版控车页默认就是 3D 车模（无 2D 档），原「3D 车模」开关已失效，移除。
             if CarModelStyle.yidong.has3DModel {

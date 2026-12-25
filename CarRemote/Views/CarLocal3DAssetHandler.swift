@@ -85,6 +85,8 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
         case "png":  return "image/png"
         case "hdr":  return "application/octet-stream"
         case "json": return "application/json"
+        case "css":  return "text/css; charset=utf-8"
+        case "ttf":  return "font/ttf"
         default:     return "application/octet-stream"
         }
     }

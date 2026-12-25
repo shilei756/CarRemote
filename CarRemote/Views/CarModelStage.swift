@@ -593,7 +593,10 @@ struct CarVisual3DStage: View {
         let wrap = CarWrapStyle.safeWrapID(SharedStore.loadCarWrap())
         let wheel = SharedStore.loadWheelStyle()
         let caliper = SharedStore.loadCaliperColor()
-        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)"
+        // 1.27：车牌变化也要换缓存 key，否则改完车牌仍显示旧快照
+        let plate = CarPlateConfig.load()
+        let plateTag = plate.on && plate.type != .none ? "\(plate.prov)\(plate.num)\(plate.type.rawValue)" : "off"
+        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)"
     }
 
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。

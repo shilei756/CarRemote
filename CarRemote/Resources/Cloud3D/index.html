@@ -52,7 +52,7 @@ window.__SC__ = (function () {
   return m ? '?sharecode=' + encodeURIComponent(m) : '';
 })();
 // 资源版本：改了 viewer.js 取景算法后递增，拼到子资源 URL 上强制绕过缓存。
-window.__V__ = new URLSearchParams(location.search).get('v') || '20261205d';
+window.__V__ = new URLSearchParams(location.search).get('v') || '20261225a';
 function loadScript(src) {
   return new Promise(function (resolve, reject) {
     var s = document.createElement('script');
@@ -85,8 +85,16 @@ function loadScript(src) {
     window.__GLB_PRELOAD__ = { url: glbURL, data: buf };
   }).catch(function () {});
 
-  // 1.24.1：6 个 three.js 脚本合并为单个 bundle.min.js，一次请求省 5 个 RTT
-  loadScript('bundle.min.js').catch(function (e) {
+  // 车牌字体样式（GA36 子集）
+  var css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = 'plate.css?v=' + encodeURIComponent(window.__V__) + window.__SC__;
+  document.head.appendChild(css);
+
+  // 车牌绘制引擎先于 bundle.min.js 加载，保证 onModel 建牌时 window.PlateArt 已就绪
+  loadScript('plateart.js').then(function () {
+    return loadScript('bundle.min.js');
+  }).catch(function (e) {
     var errBox = document.getElementById('err');
     if (errBox) { errBox.style.display = 'flex'; errBox.textContent = '资源加载失败：' + e.message; }
   });

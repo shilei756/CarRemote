@@ -37,3 +37,16 @@
 - 改了什么：回滚 1.26.0 的舞台/驶入/尾灯拖影，仅保留高清渲染与本地快照缓存（1.26.1）；取消启动开场动画（1.26.2）。
 - 提交：`21d8787`（1.26.2）
 - 下一步：等用户真机验证；已出具双会话协同规程 `COLLAB.md` 与本文件。
+
+### 2026-12-25 19:40 · 会话C（车牌系统）
+- 开始做什么：参照「岁岁长安」v1.37 的车牌系统，在 CarRemote 3D 车模上实现可更换车牌，入口放在「我的」页；正在获取夸克网盘安装包（公开分享，下载 25MB IPA 需夸克账号登录，已向用户索要手机号/验证码）。
+
+### 2026-12-25 19:55 · 会话C（车牌系统完成，1.27.0）
+- 已通过夸克扫码登录拿到参照包「岁岁长安-iOS原生-v1.37-unsigned.ipa」，确认其 GLB 与 CarRemote 同源（节点/材质数一致），逐车型牌照框标定可直接复用。
+- 改了什么：
+  - 内置 GA36 子集字体 `plateart.js` / `plate.css` / `fonts/ga36_*.ttf` / `plate-preview.html`，车牌绘制与 3D 贴图共用同一引擎。
+  - `bundle.min.js` 新增 `buildPlates/setPlate/setPlateTune`，前后保险杠贴牌 + 顶点深度网格自动贴合倾角 + 尾门跟随，按 13 款 GLB 标定位置，支持前后牌独立微调。
+  - `CarPlateConfig.swift` 本地持久化车牌内容与逐车型微调；`CloudCar3DView.swift` 实时桥接 JS；`CarModelStage.swift` 快照 key 纳入车牌，避免改牌后仍是旧图。
+  - `CarPlateView.swift` + `SettingsView.swift`「我的」→「车牌」入口：实时预览、不显示/蓝牌/绿牌、31 省份、7 列键盘（禁 I/O、第二位须字母）、前后牌 5 项微调与恢复默认。
+  - 版本号 1.27.0 / build 145，`CarLocal3DAssetHandler` 补 ttf/css MIME。
+- 下一步：push main 触发 Actions 出包，交付 1.27.0 IPA 供真机验证。

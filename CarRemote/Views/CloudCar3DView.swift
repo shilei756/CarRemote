@@ -63,6 +63,9 @@ struct CloudCar3DView: UIViewRepresentable {
         var lastState: [String: Any] = [:]
         var lastWeather: String = "clear"
         var lastWrap: String = "factory"
+        /// 1.27：车牌内容与逐车型微调
+        var lastPlate: CarPlateConfig = CarPlateConfig.load()
+        var lastPlateTuneJSON: String = "{}"
         var wantPaused: Bool = false
         /// 1.26：高清快照缓存 key / 是否开屏场景
         var snapshotKey: String? = nil
@@ -159,6 +162,47 @@ struct CloudCar3DView: UIViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
+        /// 1.27：把车牌内容注入页面（页面未就绪时先存全局，onCar3DReady 补发）
+        func setPlate(_ cfg: CarPlateConfig) {
+            lastPlate = cfg
+            guard let webView else { return }
+            let obj = cfg.jsObject
+            let json = (try? JSONSerialization.data(withJSONObject: obj, options: []))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let js = "window.__pendingPlate=\(json);"
+                + "if(window.Car3D&&window.Car3D.ready)window.Car3D.setPlate(window.__pendingPlate);"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        /// 1.27：把当前车型的后/前牌微调注入页面
+        func setPlateTune(_ json: String) {
+            lastPlateTuneJSON = json
+            guard let webView else { return }
+            let js = "window.__pendingPlateTune=\(json);"
+                + "if(window.Car3D&&window.Car3D.setPlateTune)window.Car3D.setPlateTune(window.__pendingPlateTune);"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        /// 1.27：车牌配置或微调变更时即时刷新（无需重载 WebView）
+        @objc func onPlateChanged(_ note: Notification) {
+            if let cfg = note.object as? CarPlateConfig {
+                setPlate(cfg)
+            } else {
+                setPlate(CarPlateConfig.load())
+            }
+        }
+
+        @objc func onPlateTuneChanged(_ note: Notification) {
+            if let tune = note.object as? CarPlateConfig.Tune {
+                setPlateTune(CarPlateConfig.jsTune(tune))
+            } else {
+                setPlateTune(CarPlateConfig.jsTune(CarPlateConfig.loadTune(modelCode: currentModelCode)))
+            }
+        }
+
+        var currentModelCode: String = ""
+        var observingPlate = false
+
         /// 1.25：页面级渲染暂停（滚动/开屏期间不提交 WebGL 帧）
         func setPaused(_ paused: Bool) {
             guard let webView else { return }
@@ -174,7 +218,9 @@ struct CloudCar3DView: UIViewRepresentable {
             return "window.onCar3DReady=function(){if(window.Car3D){"
                 + "if(window.__pendingState)window.Car3D.sync(window.__pendingState);"
                 + "if(window.__pendingWeather)window.Car3D.setWeather(window.__pendingWeather);"
-                + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);}"
+                + "if(window.__pendingWrap)window.Car3D.setWrap(window.__pendingWrap);"
+                + "if(window.__pendingPlate)window.Car3D.setPlate(window.__pendingPlate);"
+                + "if(window.__pendingPlateTune)window.Car3D.setPlateTune(window.__pendingPlateTune);}"
                 + "try{window.webkit.messageHandlers.car3dReady.postMessage('ready');}catch(e){}"
                 + "};"
                 // 1.26：车完全停稳（入场动画结束）时通知 App —— 此时截图才是最终画面，
@@ -190,6 +236,8 @@ struct CloudCar3DView: UIViewRepresentable {
             sync(lastState)
             setWeather(lastWeather)
             setWrap(lastWrap)
+            setPlate(lastPlate)
+            setPlateTune(lastPlateTuneJSON)
             setPaused(wantPaused)
             // 缓存秒开兜底：页面可能在本方法执行前就 ready 了（onCar3DReady 已错过），
             // 这里主动查一次，避免开屏永远等不到信号。
@@ -222,6 +270,21 @@ struct CloudCar3DView: UIViewRepresentable {
         context.coordinator.webView = webView
         context.coordinator.lastWeather = weather
         context.coordinator.lastWrap = carWrap.isEmpty ? "factory" : carWrap
+        context.coordinator.currentModelCode = modelCode
+        context.coordinator.lastPlate = CarPlateConfig.load()
+        context.coordinator.lastPlateTuneJSON = CarPlateConfig.jsTune(
+            CarPlateConfig.loadTune(modelCode: modelCode))
+        if !context.coordinator.observingPlate {
+            context.coordinator.observingPlate = true
+            NotificationCenter.default.addObserver(
+                context.coordinator,
+                selector: #selector(Coordinator.onPlateChanged(_:)),
+                name: CarPlateConfig.didChange, object: nil)
+            NotificationCenter.default.addObserver(
+                context.coordinator,
+                selector: #selector(Coordinator.onPlateTuneChanged(_:)),
+                name: CarPlateConfig.didChangeTune, object: nil)
+        }
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
@@ -275,6 +338,24 @@ struct CloudCar3DView: UIViewRepresentable {
         let desiredWrap = carWrap.isEmpty ? "factory" : carWrap
         if context.coordinator.lastWrap != desiredWrap {
             context.coordinator.setWrap(desiredWrap)
+        }
+        // 1.27：车牌 / 微调变化实时同步（不重载车模页面）
+        context.coordinator.currentModelCode = modelCode
+        let desiredPlate = CarPlateConfig.load()
+        if context.coordinator.lastPlate != desiredPlate {
+            context.coordinator.setPlate(desiredPlate)
+        }
+        let desiredTune = CarPlateConfig.jsTune(CarPlateConfig.loadTune(modelCode: modelCode))
+        if context.coordinator.lastPlateTuneJSON != desiredTune {
+            context.coordinator.setPlateTune(desiredTune)
+        }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        if coordinator.observingPlate {
+            coordinator.observingPlate = false
+            NotificationCenter.default.removeObserver(coordinator, name: CarPlateConfig.didChange, object: nil)
+            NotificationCenter.default.removeObserver(coordinator, name: CarPlateConfig.didChangeTune, object: nil)
         }
     }
 
