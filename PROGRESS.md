@@ -77,3 +77,8 @@
 - 修复：`cancelDriveIn()` 开头 `if (!driveIn) return`；`resize(resetCam)` 增加「不复位相机」模式，`cancelDriveIn` 结束入场时调 `resize(false)` 只升像素密度；窗口尺寸变化仍 `resize(true)` 保持横竖屏取景。已函数级模拟验证：首次触摸/再次触摸 cameraSet=0，窗口 resize cameraSet=1。
 - 新增「印第安斯灰」：生成 `Resources/Wraps/indian_gray.png`（1024×512 冷调金属银灰、上下对称渐变+细颗粒，避免 UV 翻转差异），`CarWrapStyle.trendy` 新增 `indian_gray` 项，本地/云端两端共用贴图直接生效。
 - 资源版本升 `20261225c`，App 版本 1.27.2 / build 147。
+
+### 2026-12-25 20:39 · 会话C（1.27.2 出包完成）
+- 构建 `51784642524` success，产物 `CarRemote-1.27.2-b286-20261225-1238-2f4245b.ipa`（44MB，1.27.2 / build 147）。
+- 已核验 IPA 内含 `indian_gray.png`、`plateart.js`、`ga36_han.ttf`，`bundle.min.js` 含 `resize(resetCam)` 与 `if (!driveIn) return;`，资源版本 `20261225c`。
+- 交付文件：`/workspace/CarRemote-1.27.2-旋转修复与印第安斯灰-b286.ipa`
