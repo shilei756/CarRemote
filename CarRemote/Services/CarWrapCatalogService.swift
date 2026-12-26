@@ -210,10 +210,13 @@ enum CarWrapCatalogService {
             let id = e.id.trimmingCharacters(in: .whitespacesAndNewlines)
             let path = e.path.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = e.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard CarWrapStyle.isOnlineID(id),
+            // 1.28.6：车皮全部走云端，id 不再要求 online_ 前缀
+            // （要兼容原先内置的贴花 id，避免用户已选车皮失效），
+            // 但不能和内置「原厂」冲突。
+            guard !builtIn.contains(id),
                   id.count <= 60,
                   id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }),
-                  !builtIn.contains(id), !seen.contains(id),
+                  !seen.contains(id),
                   !name.isEmpty, !path.isEmpty,
                   !path.hasPrefix("/"), !path.contains(".."),
                   path.lowercased().hasSuffix(".png") else { return nil }
@@ -245,6 +248,14 @@ enum CarWrapCatalogService {
         let current = SharedStore.loadCarWrap()
         if let selected = CarWrapStyle.wrap(for: current), selected.isOnline {
             Task { await ensureTexture(for: selected) }
+        }
+        // 1.28.6：后台预下载全部在线车皮贴图 —— 选择页缩略图直接可见，
+        // 切换车皮时也无需等待下载（总代价约 0.5MB）。
+        let toPreload = wraps.filter { $0.isOnline }.prefix(24)
+        Task.detached(priority: .utility) {
+            for w in toPreload {
+                _ = await ensureTexture(for: w)
+            }
         }
         return RefreshResult(ok: true, total: wraps.count, added: added, version: best.sortKey)
     }

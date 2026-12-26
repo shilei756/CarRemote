@@ -52,40 +52,34 @@ public enum CarWrapStyle {
         set { onlineLock.lock(); _catalogLoaded = newValue; onlineLock.unlock() }
     }
 
-    /// 原厂 + 10 款个性潮流涂装 + 压暗版印第安斯灰（原厂 + 11 款内置）
+    /// 1.28.6：全部车皮改由云端清单下发，内置只保留「原厂」。
+    /// 原厂没有贴图（textureName 为空），冷启动 / 断网时始终可用；
+    /// 其余车皮（含原先内置的贴花款）都放在 wraps/tex/ 下由云端下发，
+    /// 增、删、改色、改图全部免出包。
     public static let trendy: [Wrap] = [
         Wrap(id: "factory", name: "原厂车漆", subtitle: "恢复车辆出厂颜色", textureName: "", group: 2),
-        Wrap(id: "purple_cartoon", name: "紫粉卡通", subtitle: "紫色车身+可爱卡通，甜美个性", textureName: "purple_cartoon", group: 2),
-        Wrap(id: "anime_sky", name: "二次元晴空", subtitle: "蓝天白云+彩虹，清新治愈", textureName: "anime_sky", group: 2),
-        Wrap(id: "snowflake", name: "蓝白雪花", subtitle: "蓝色车身+雪花，冬日清爽", textureName: "snowflake", group: 2),
-        Wrap(id: "green_sport", name: "墨绿运动", subtitle: "墨绿车身+运动拉花，战斗范", textureName: "green_sport", group: 2),
-        Wrap(id: "red_gold", name: "黑红金纹", subtitle: "黑红拉花+金纹，霸气豪华", textureName: "red_gold", group: 2),
-        Wrap(id: "cream_heart", name: "米色爱心", subtitle: "米色车身+彩色爱心，温柔可爱", textureName: "cream_heart", group: 2),
-        Wrap(id: "bumblebee", name: "大黄蜂赛车", subtitle: "黄色车身+黑色赛车条纹", textureName: "bumblebee", group: 2),
-        Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", group: 2),
-        Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", group: 2),
-        Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", group: 2),
-        // 1.28.5：纯色「印第安斯灰」已下架 —— 低多边形车模上纯色漆面偏塑料感，
-        // 贴花车皮更贴合造型；纯色款全部改走在线上架（wraps/catalog.json）。
     ]
 
-    /// 全部涂装 = 内置 12 款 + 云端在线追加款（1.28 起动态合并）
+    /// 全部涂装 = 内置「原厂」+ 云端在线车皮（1.28.6 起车皮全部由云端下发）
     public static var all: [Wrap] { trendy + onlineWraps }
 
     public static func wrap(for id: String) -> Wrap? { all.first { $0.id == id } }
 
-    /// 1.28：在线车皮 id 统一以 online_ 开头，冷启动尚未拉到清单时也不把
-    /// 用户已选中的在线车皮打回原厂。
-    public static func isOnlineID(_ id: String) -> Bool { id.hasPrefix("online_") }
+    /// 1.28.6：车皮全部由云端下发，内置只留原厂。
+    /// 在线 id 不再强制 `online_` 前缀（要兼容原先内置的贴花 id），
+    /// 判定依据改为「清单里是否存在且带 remotePath」。
+    public static func isOnlineID(_ id: String) -> Bool {
+        wrap(for: id)?.isOnline ?? false
+    }
 
     /// 1.22：曾选过现已移除的赛道/痛车皮 → 回退原厂，避免本地/云端残留错乱贴图。
     /// 1.28：放行在线车皮 id（清单加载前后都不回退）。
-    /// 1.28.5：清单已拉到过时，被下架的在线车皮回退原厂（否则车模仍会加载旧贴图）；
+    /// 1.28.6：清单已拉到过时，未知 id 说明车皮已下架 → 回退原厂；
     /// 清单还没拉到（冷启动断网）时保留原 id，避免把已选车皮误打回原厂。
     public static func safeWrapID(_ id: String) -> String {
         if wrap(for: id) != nil { return id }
-        if isOnlineID(id) { return catalogLoaded ? "factory" : id }
-        return "factory"
+        if id.isEmpty { return "factory" }
+        return catalogLoaded ? "factory" : id
     }
 
     /// 轮毂配色：tint 为 RGB（线性乘到灰度轮毂贴图）。
