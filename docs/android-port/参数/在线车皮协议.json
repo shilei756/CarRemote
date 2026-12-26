@@ -1,0 +1,92 @@
+{
+  "_说明": "CarRemote 在线车皮协议（1.28.6 起车皮全部由云端下发，1.28.7 为现行版本）",
+  "_仓库": {"owner": "shilei756", "repo": "CarRemote", "branch": "main"},
+
+  "清单格式": {
+    "顶层": {
+      "version": "整数版本，每次上架递增（旧客户端兼容字段）",
+      "versionTs": "定长时间戳字符串，跨节点比较用（推荐字段）",
+      "wraps": "车皮数组"
+    },
+    "车皮条目": {
+      "id": "唯一标识，字母/数字/下划线/短横，长度 ≤ 60；不能与内置「原厂」冲突",
+      "name": "显示名",
+      "subtitle": "副标题/说明",
+      "path": "仓库内相对路径，必须以 .png 结尾，不能含 .. 或以 / 开头",
+      "version": "该车皮贴图版本号，用于缓存失效（改名即换版本）"
+    },
+    "示例": {
+      "version": 7,
+      "versionTs": "20261226150000",
+      "wraps": [
+        {"id": "purple_cartoon", "name": "紫粉卡通", "subtitle": "紫色车身+可爱卡通", "path": "wraps/tex/purple_cartoon_v1.png", "version": "1"},
+        {"id": "online_indian_gray", "name": "石墨金属灰", "subtitle": "冷调石墨深灰", "path": "wraps/tex/online_indian_gray_v3.png", "version": "3"}
+      ]
+    }
+  },
+
+  "上架路径轮换": {
+    "_为什么": "jsDelivr 对 @main 分支的缓存 TTL 最长 12 小时，同一路径改了内容也不会立刻生效",
+    "_做法": "每次上架写入下一个编号的新路径，该路径 CDN 必然未缓存 → 客户端扫到即最新",
+    "候选路径": ["wraps/catalog.json", "wraps/catalog2.json", "wraps/catalog3.json", "wraps/catalog4.json", "wraps/catalog5.json", "wraps/catalog6.json", "wraps/catalog7.json", "wraps/catalog8.json", "wraps/catalog9.json", "wraps/catalog10.json", "wraps/catalog11.json", "wraps/catalog12.json"],
+    "贴图命名": "wraps/tex/<id>_v<version>.png（内容寻址：改色 = 换文件名 + 递增 version）"
+  },
+
+  "镜像源": {
+    "jsDelivr节点": [
+      "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}",
+      "https://gcore.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}",
+      "https://jsdelivr.b-cdn.net/gh/{owner}/{repo}@{branch}/{path}",
+      "https://testingcf.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}"
+    ],
+    "GitHub原始": "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}",
+    "策略": "全部并发拉取，取版本最大的一份；任一节点拿到贴图即算成功"
+  },
+
+  "版本比较": {
+    "sortKey": "versionTs 非空则用 versionTs，否则用 String.format('%020d', version)",
+    "说明": "长度固定 20 位，字典序即数值序，可跨节点/跨字段比较",
+    "更新判定": "清单内容与上次不同即更新（不只看版本号）"
+  },
+
+  "缓存": {
+    "目录": "Caches/CarRemoteOnlineWraps/（安卓：context.cacheDir 或 filesDir 下的同名目录）",
+    "文件名": "<id>_<version>.png",
+    "命中规则": "先精确匹配 id_version.png；找不到则按 id 前缀取修改时间最新的一个",
+    "下载校验": "HTTP 2xx 且 > 1000 字节且 PNG 魔数 89 50 4E 47",
+    "预下载": "拉清单成功后后台预下载全部在线车皮（上限 24 款，总计约 0.5MB）",
+    "离线": "已下载的贴图离线可用；缓存被系统清理后车皮回退原厂"
+  },
+
+  "3D贴图路径": {
+    "约定": "云端 three.js 按 textures/wraps/<id>.png 请求贴图",
+    "拦截": "安卓端用 WebViewAssetLoader / shouldInterceptRequest 拦截该路径，优先返回缓存目录里的 <id>_<version>.png，其次返回 assets 里的同名文件"
+  },
+
+  "选中态规则_safeWrapID": {
+    "1_在清单中": "直接使用该 id",
+    "2_清单已拉到但不在清单中": "说明车皮被下架 → 回退「factory」原厂",
+    "3_清单还没拉到（冷启动断网）": "保留原 id，避免把已选车皮误打回原厂",
+    "实现提示": "需要一个「catalogLoaded」布尔标记，区分情况 2 和 3"
+  },
+
+  "内置车皮": {
+    "现状": "仅「原厂」(id=factory, textureName 为空，无贴图)，其余全部走云端",
+    "作用": "冷启动 / 断网时的兜底，且不占安装包体积"
+  },
+
+  "上架操作流程_免出包": [
+    "1. 生成/准备贴图 PNG（1024×512，车身展开图，box-project UV）",
+    "2. 放进仓库 wraps/tex/<id>_v<n>.png",
+    "3. 在 wraps/catalog<N+1>.json 写一条条目，version 递增、versionTs 填当前时间戳",
+    "4. 同时把同一份内容同步到 wraps/catalog.json（旧路径兜底）",
+    "5. push 到 GitHub → 用户在 App 内点刷新，1 秒内生效"
+  ],
+  "贴图生成脚本": "源码/gen_wraps.py（纯色金属漆生成器：基色 + 沿车身长度的平滑反射带 + 腰线高光 + 上下柔和收边，1024×512）",
+  "贴图UV约定": {
+    "投影方式": "包围盒投影（box projection）到车漆网格",
+    "x轴": "车身长度方向",
+    "y轴": "车身竖直方向（上下对称）",
+    "注意": "只做各向同性/纵向柔和的渐变与反射带，不要做会因方向出错的花纹；纯色漆不要叠低频噪声（在车身大面积投影下会变成明显云斑）"
+  }
+}

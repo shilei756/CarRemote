@@ -1,0 +1,111 @@
+{
+  "version": 7,
+  "versionTs": "20261226150000",
+  "wraps": [
+    {
+      "id": "purple_cartoon",
+      "name": "紫粉卡通",
+      "subtitle": "紫色车身+可爱卡通，甜美个性",
+      "path": "wraps/tex/purple_cartoon_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "anime_sky",
+      "name": "二次元晴空",
+      "subtitle": "蓝天白云+彩虹，清新治愈",
+      "path": "wraps/tex/anime_sky_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "snowflake",
+      "name": "蓝白雪花",
+      "subtitle": "蓝色车身+雪花，冬日清爽",
+      "path": "wraps/tex/snowflake_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "green_sport",
+      "name": "墨绿运动",
+      "subtitle": "墨绿车身+运动拉花，战斗范",
+      "path": "wraps/tex/green_sport_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "red_gold",
+      "name": "黑红金纹",
+      "subtitle": "黑红拉花+金纹，霸气豪华",
+      "path": "wraps/tex/red_gold_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "cream_heart",
+      "name": "米色爱心",
+      "subtitle": "米色车身+彩色爱心，温柔可爱",
+      "path": "wraps/tex/cream_heart_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "bumblebee",
+      "name": "大黄蜂赛车",
+      "subtitle": "黄色车身+黑色赛车条纹",
+      "path": "wraps/tex/bumblebee_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "flame_red",
+      "name": "烈焰红",
+      "subtitle": "红色车身+火焰纹，张扬炽热",
+      "path": "wraps/tex/flame_red_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "galaxy2",
+      "name": "星空银河",
+      "subtitle": "深蓝星云+繁星，夜晚发光",
+      "path": "wraps/tex/galaxy2_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "circuit2",
+      "name": "赛博电路",
+      "subtitle": "黑底青绿电路，科技感拉满",
+      "path": "wraps/tex/circuit2_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_galaxy",
+      "name": "星云紫",
+      "subtitle": "深紫星云涂装，云端下发",
+      "path": "wraps/tex/online_galaxy_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_indian_gray",
+      "name": "石墨金属灰",
+      "subtitle": "冷调石墨深灰，纯色漆面不发白",
+      "path": "wraps/tex/online_indian_gray_v3.png",
+      "version": "3"
+    },
+    {
+      "id": "online_midnight_gray",
+      "name": "墨岩灰",
+      "subtitle": "比石墨灰更深一档的冷灰，沉稳厚重",
+      "path": "wraps/tex/online_midnight_gray_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_obsidian_black",
+      "name": "曜石黑",
+      "subtitle": "纯黑金属漆，亮面冷灰反光",
+      "path": "wraps/tex/online_obsidian_black_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_liquid_silver",
+      "name": "液态金属银",
+      "subtitle": "水银质感纯色银，明暗流动",
+      "path": "wraps/tex/online_liquid_silver_v1.png",
+      "version": "1"
+    }
+  ]
+}
