@@ -128,41 +128,6 @@ if __name__ == "__main__":
         raise SystemExit(0)
 
     # ---- 金属漆（纯色，v2：去掉云母噪声改为干净漆面）----
-    make_paint("midnight_purple", "#241739", "#4E3382", "#9C7CD8",
-               seed=101, sheen=0.26, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.6, 0.3), vignette=0.17, warm=0.01, version=2)
-
-    make_paint("abyss_blue", "#0A1D38", "#1E4A80", "#6FA8E0",
-               seed=202, sheen=0.24, sheen_pos=0.47, sheen_w=0.05,
-               bands=(1.0, 0.58, 0.26), vignette=0.17, warm=-0.01, version=2)
-
-    make_paint("obsidian_black", "#08090B", "#24272C", "#8C9299",
-               seed=303, sheen=0.30, sheen_pos=0.45, sheen_w=0.045,
-               bands=(1.0, 0.62, 0.3), vignette=0.22, warm=-0.02, version=2)
-
-    make_paint("candy_red", "#7E1119", "#E0334C", "#FFB3A6",
-               seed=404, sheen=0.28, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.02, version=2)
-
-    make_paint("titanium_gray", "#3C4046", "#7C838D", "#C3CAD3",
-               seed=505, sheen=0.22, sheen_pos=0.47, sheen_w=0.055,
-               bands=(1.0, 0.6, 0.28), vignette=0.18, warm=-0.03, version=2)
-
-    make_paint("emerald_green", "#08301F", "#157048", "#69D8A4",
-               seed=606, sheen=0.25, sheen_pos=0.45, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.01, version=2)
-
-    make_paint("sunset_orange", "#6E2107", "#E86A18", "#FFC077",
-               seed=707, sheen=0.27, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.03, version=2)
-
-    make_paint("rose_gold", "#6B3B33", "#CE9182", "#FFDDD0",
-               seed=808, sheen=0.25, sheen_pos=0.46, sheen_w=0.05,
-               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.04, version=2)
-
-    make_paint("teal_frost", "#0B2E33", "#1D6B6E", "#8FE6DE",
-               seed=909, sheen=0.24, sheen_pos=0.45, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.02, version=2)
 
     # ---- 新增：液态金属银（宽幅流动反射带，水银质感）----
     make_paint("liquid_silver", "#8D97A6", "#DCE5EE", "#FFFFFF",
@@ -170,6 +135,13 @@ if __name__ == "__main__":
                bands=(1.0, 0.85, 0.55), vignette=0.14, warm=-0.04, version=1)
 
     # ---- 新增：毒液绿（高饱和荧光黄绿）----
-    make_paint("toxic_green", "#1F6B18", "#9BE82A", "#EDFFC4",
-               seed=222, sheen=0.32, sheen_pos=0.45, sheen_w=0.055,
-               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.0, version=1)
+
+    # ---- 墨岩灰：比石墨金属灰更深一档的冷灰 ----
+    make_paint("midnight_gray", "#22252A", "#464C55", "#7C8592",
+               seed=333, sheen=0.26, sheen_pos=0.46, sheen_w=0.05,
+               bands=(1.0, 0.58, 0.26), vignette=0.19, warm=-0.03, version=1)
+
+    # ---- 曜石黑：金属黑，亮部带冷灰反光 ----
+    make_paint("obsidian_black", "#050607", "#1A1D22", "#767E88",
+               seed=303, sheen=0.34, sheen_pos=0.45, sheen_w=0.05,
+               bands=(1.0, 0.62, 0.3), vignette=0.24, warm=-0.02, version=1)

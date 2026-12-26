@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "versionTs": "20261226143000",
+  "version": 7,
+  "versionTs": "20261226150000",
   "wraps": [
     {
       "id": "purple_cartoon",
@@ -77,6 +77,34 @@
       "name": "星云紫",
       "subtitle": "深紫星云涂装，云端下发",
       "path": "wraps/tex/online_galaxy_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_indian_gray",
+      "name": "石墨金属灰",
+      "subtitle": "冷调石墨深灰，纯色漆面不发白",
+      "path": "wraps/tex/online_indian_gray_v3.png",
+      "version": "3"
+    },
+    {
+      "id": "online_midnight_gray",
+      "name": "墨岩灰",
+      "subtitle": "比石墨灰更深一档的冷灰，沉稳厚重",
+      "path": "wraps/tex/online_midnight_gray_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_obsidian_black",
+      "name": "曜石黑",
+      "subtitle": "纯黑金属漆，亮面冷灰反光",
+      "path": "wraps/tex/online_obsidian_black_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_liquid_silver",
+      "name": "液态金属银",
+      "subtitle": "水银质感纯色银，明暗流动",
+      "path": "wraps/tex/online_liquid_silver_v1.png",
       "version": "1"
     }
   ]
