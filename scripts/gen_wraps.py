@@ -54,11 +54,16 @@ def smooth_noise(h, w, cells, seed):
 def make_paint(out_name, c_dark, c_light, c_hi, seed,
                sheen=0.22, sheen_pos=0.46, sheen_w=0.055,
                bands=(1.0, 0.55, 0.28), vignette=0.16,
-               m1=16.0, m2=7.0, warm=0.0, version=1):
+               m1=0.0, m2=0.0, warm=0.0, version=1):
     """c_dark 暗部 / c_light 亮部 / c_hi 腰线高光。
 
     在线目录使用内容寻址文件名 online_<name>_v<n>.png：
     改色时把 version +1 并同步更新 wraps/catalog.json 的 path / version 字段。
+
+    1.28.4：默认 m1/m2 = 0，即**纯色漆面**（不叠加任何噪声）。
+    之前用低频「云母闪感」噪声，在车身大面积 box-project 投影后会变成明显的
+    云斑（一坨一坨），用户反馈观感很差 → 改为纯色 + 平滑反射带 + 腰线高光，
+    漆面干净，靠 3D 材质本身的高光/环境反射表现金属感。
     """
     rs = np.random.RandomState(seed)
     x = np.linspace(0.0, 1.0, W, dtype="float32")[None, :]
@@ -109,47 +114,62 @@ def make_paint(out_name, c_dark, c_light, c_hi, seed,
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    builtin = "--builtin" in sys.argv
 
     # ---- 印第安斯灰：用户反馈原版太白、与白色车没区别 → 压暗成冷调石墨灰 ----
-    # 在线版版本号 2（v1 是被否掉的浅色版），内置版不带版本号
+    # 在线版 v3（v1 浅色被否、v2 带云母噪声有斑块），内置版不带版本号
     make_paint("indian_gray", "#3A3F47", "#6E757F", "#9BA3AE",
                seed=41, sheen=0.16, sheen_pos=0.46, sheen_w=0.06,
-               bands=(1.0, 0.5, 0.22), vignette=0.20, m1=12.0, m2=6.0, warm=-0.02,
-               version=2)
+               bands=(1.0, 0.5, 0.22), vignette=0.20, warm=-0.02,
+               version=3)
 
-    # ---- 新增车皮 ----
+    # 内置模式只需重绘内置款（当前内置只有 indian_gray 一款纯色化）
+    if builtin:
+        raise SystemExit(0)
+
+    # ---- 金属漆（纯色，v2：去掉云母噪声改为干净漆面）----
     make_paint("midnight_purple", "#241739", "#4E3382", "#9C7CD8",
                seed=101, sheen=0.26, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.6, 0.3), vignette=0.17, warm=0.01)
+               bands=(1.0, 0.6, 0.3), vignette=0.17, warm=0.01, version=2)
 
     make_paint("abyss_blue", "#0A1D38", "#1E4A80", "#6FA8E0",
                seed=202, sheen=0.24, sheen_pos=0.47, sheen_w=0.05,
-               bands=(1.0, 0.58, 0.26), vignette=0.17, warm=-0.01)
+               bands=(1.0, 0.58, 0.26), vignette=0.17, warm=-0.01, version=2)
 
     make_paint("obsidian_black", "#08090B", "#24272C", "#8C9299",
                seed=303, sheen=0.30, sheen_pos=0.45, sheen_w=0.045,
-               bands=(1.0, 0.62, 0.3), vignette=0.22, m1=20.0, m2=8.0, warm=-0.02)
+               bands=(1.0, 0.62, 0.3), vignette=0.22, warm=-0.02, version=2)
 
     make_paint("candy_red", "#7E1119", "#E0334C", "#FFB3A6",
                seed=404, sheen=0.28, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.02)
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.02, version=2)
 
     make_paint("titanium_gray", "#3C4046", "#7C838D", "#C3CAD3",
                seed=505, sheen=0.22, sheen_pos=0.47, sheen_w=0.055,
-               bands=(1.0, 0.6, 0.28), vignette=0.18, warm=-0.03)
+               bands=(1.0, 0.6, 0.28), vignette=0.18, warm=-0.03, version=2)
 
     make_paint("emerald_green", "#08301F", "#157048", "#69D8A4",
                seed=606, sheen=0.25, sheen_pos=0.45, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.01)
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.01, version=2)
 
     make_paint("sunset_orange", "#6E2107", "#E86A18", "#FFC077",
                seed=707, sheen=0.27, sheen_pos=0.44, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.03)
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.03, version=2)
 
     make_paint("rose_gold", "#6B3B33", "#CE9182", "#FFDDD0",
                seed=808, sheen=0.25, sheen_pos=0.46, sheen_w=0.05,
-               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.04)
+               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.04, version=2)
 
     make_paint("teal_frost", "#0B2E33", "#1D6B6E", "#8FE6DE",
                seed=909, sheen=0.24, sheen_pos=0.45, sheen_w=0.05,
-               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.02)
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.02, version=2)
+
+    # ---- 新增：液态金属银（宽幅流动反射带，水银质感）----
+    make_paint("liquid_silver", "#8D97A6", "#DCE5EE", "#FFFFFF",
+               seed=111, sheen=0.44, sheen_pos=0.40, sheen_w=0.13,
+               bands=(1.0, 0.85, 0.55), vignette=0.14, warm=-0.04, version=1)
+
+    # ---- 新增：毒液绿（高饱和荧光黄绿）----
+    make_paint("toxic_green", "#1F6B18", "#9BE82A", "#EDFFC4",
+               seed=222, sheen=0.32, sheen_pos=0.45, sheen_w=0.055,
+               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.0, version=1)
