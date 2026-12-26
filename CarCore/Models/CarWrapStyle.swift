@@ -43,6 +43,14 @@ public enum CarWrapStyle {
         get { onlineLock.lock(); defer { onlineLock.unlock() }; return _onlineWraps }
         set { onlineLock.lock(); _onlineWraps = newValue; onlineLock.unlock() }
     }
+    /// 1.28.5：是否已成功拉到过云端清单。
+    /// 用于区分「清单没拉到（冷启动网络不通）」和「车皮已被下架」两种情况：
+    /// 前者保留已选的在线车皮，后者把下架的车皮回退原厂。
+    private static var _catalogLoaded = false
+    public static var catalogLoaded: Bool {
+        get { onlineLock.lock(); defer { onlineLock.unlock() }; return _catalogLoaded }
+        set { onlineLock.lock(); _catalogLoaded = newValue; onlineLock.unlock() }
+    }
 
     /// 原厂 + 10 款个性潮流涂装 + 压暗版印第安斯灰（原厂 + 11 款内置）
     public static let trendy: [Wrap] = [
@@ -57,10 +65,8 @@ public enum CarWrapStyle {
         Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", group: 2),
         Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", group: 2),
         Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", group: 2),
-        Wrap(id: "indian_gray", name: "印第安斯灰", subtitle: "冷调石墨金属灰，深邃不泛白", textureName: "indian_gray", group: 2),
-        // 1.28.1：新增金属漆车皮（午夜紫 / 深海蓝 / 曜石黑 / 糖果红 / 钛银灰 /
-        // 祖母绿 / 落日橙 / 玫瑰金 / 极地青）改为**在线上架**（wraps/catalog.json），
-        // 用户在「个性车皮」点刷新即可看到，无需重新出包，避免与在线款重复。
+        // 1.28.5：纯色「印第安斯灰」已下架 —— 低多边形车模上纯色漆面偏塑料感，
+        // 贴花车皮更贴合造型；纯色款全部改走在线上架（wraps/catalog.json）。
     ]
 
     /// 全部涂装 = 内置 12 款 + 云端在线追加款（1.28 起动态合并）
@@ -74,8 +80,12 @@ public enum CarWrapStyle {
 
     /// 1.22：曾选过现已移除的赛道/痛车皮 → 回退原厂，避免本地/云端残留错乱贴图。
     /// 1.28：放行在线车皮 id（清单加载前后都不回退）。
+    /// 1.28.5：清单已拉到过时，被下架的在线车皮回退原厂（否则车模仍会加载旧贴图）；
+    /// 清单还没拉到（冷启动断网）时保留原 id，避免把已选车皮误打回原厂。
     public static func safeWrapID(_ id: String) -> String {
-        (wrap(for: id) == nil && !isOnlineID(id)) ? "factory" : id
+        if wrap(for: id) != nil { return id }
+        if isOnlineID(id) { return catalogLoaded ? "factory" : id }
+        return "factory"
     }
 
     /// 轮毂配色：tint 为 RGB（线性乘到灰度轮毂贴图）。

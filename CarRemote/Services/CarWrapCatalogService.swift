@@ -237,6 +237,8 @@ enum CarWrapCatalogService {
                 NotificationCenter.default.post(name: CarWrapStyle.didChangeOnlineCatalog, object: nil)
             }
         }
+        // 1.28.5：标记清单已拉到过 —— 此后被下架的在线车皮才会回退原厂
+        CarWrapStyle.catalogLoaded = true
         UserDefaults.standard.set(best.sortKey, forKey: lastKeyDefaultsKey)
 
         // 预热当前已选中的在线车皮

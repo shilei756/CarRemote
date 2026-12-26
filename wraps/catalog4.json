@@ -1,0 +1,13 @@
+{
+  "version": 5,
+  "versionTs": "20261226095200",
+  "wraps": [
+    {
+      "id": "online_galaxy",
+      "name": "星云紫",
+      "subtitle": "云端下发涂装，无需更新安装包",
+      "path": "wraps/tex/online_galaxy_v1.png",
+      "version": "1"
+    }
+  ]
+}
