@@ -146,3 +146,12 @@
   - `CarWrapStyle.trendy` 由 12 款扩到 21 款（`all` = 21 内置 + 在线追加），`CarWrapView` 角标改为动态 `wraps.count`。
 - 以后加车皮两条路：内置款 = 跑 `scripts/gen_wraps.py` + 改 `CarWrapStyle.trendy` + 出包；线上款 = 贴图放 `wraps/` + 改 `wraps/catalog.json`，免出包。
 - App 版本 1.28.1 / build 152。
+
+### 2026-12-26 08:45 · 会话C（1.28.2 新车皮改为在线上架 + 印第安斯灰压暗）
+- 用户反馈：「不是不用出包吗？」——新车皮应当走在线通道，不该再让他装包。
+- 调整：
+  - 9 款新车皮（午夜紫 / 深海蓝 / 曜石黑 / 糖果红 / 钛银灰 / 祖母绿 / 落日橙 / 玫瑰金 / 极地青）+ 压暗版「石墨金属灰」贴图移入仓库 `wraps/`，写进 `wraps/catalog.json`（version 2，11 条）。
+  - `CarWrapStyle.trendy` 回到 12 款内置（不与在线款重复），内置 `indian_gray.png` 保留压暗版（明度均值 89/97/109，不再发白）。
+  - `scripts/gen_wraps.py` 输出目录改为 `wraps/`，新增 `--builtin` 参数输出到 App 包内。
+- 生效方式：用户在「我的 → 个性车皮」点右上角刷新（联网）即可看到 10 款新皮肤并切换，**不需要重新安装**；首次点选会下载贴图到本地缓存，之后离线可用。
+- App 版本 1.28.2 / build 153。

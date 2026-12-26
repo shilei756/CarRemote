@@ -10,17 +10,30 @@
 - 云端贴图纹理 wrapS/wrapT 为 ClampToEdge，不能平铺，所以金属颗粒
   只能做成低频「云母闪感」；高频随机噪点会让 PNG 体积翻倍且手机屏上看不出。
 
+输出目录：
+- 默认 `wraps/`（仓库在线目录）—— 配合 wraps/catalog.json 上架，
+  用户在 App 内刷新即可看到，**不需要重新出包**。
+- `--builtin` 输出到 `CarRemote/Resources/Wraps/`，随安装包内置（离线可用）。
+
 用法：
-    python3 scripts/gen_wraps.py            # 生成到 CarRemote/Resources/Wraps/
-新增车皮：改下面 make_paint(...) 调用即可；内置款走出包，线上架走 wraps/catalog.json。
+    python3 scripts/gen_wraps.py             # 生成到 wraps/（在线上架用）
+    python3 scripts/gen_wraps.py --builtin   # 生成到 App 包内（内置款）
+新增车皮：改下面 make_paint(...) 调用即可；
+  · 想免出包 → 贴图放 wraps/ + 在 wraps/catalog.json 加一条 online_ 条目；
+  · 想内置离线 → 用 --builtin 生成并加入 CarWrapStyle.trendy。
 """
 import os
+import sys
 import numpy as np
 from PIL import Image
 
 W, H = 1024, 512
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   "CarRemote", "Resources", "Wraps")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "wraps")
+BUILTIN_OUT = os.path.join(ROOT, "CarRemote", "Resources", "Wraps")
+
+if "--builtin" in sys.argv:
+    OUT = BUILTIN_OUT
 
 
 def hexc(s):
