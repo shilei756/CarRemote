@@ -16,6 +16,8 @@ struct CarWrapView: View {
     @State private var downloadingID: String? = nil
     @State private var catalogRefreshing = false
     @State private var loadError: String? = nil
+    /// 1.28.3：刷新成功后的明确反馈（此前点刷新没有任何提示，像"没反应"）
+    @State private var catalogMessage: String? = nil
     /// 贴图下载完成后递增，触发缩略图重绘
     @State private var textureRev = 0
 
@@ -39,6 +41,11 @@ struct CarWrapView: View {
                     Text(loadError)
                         .font(.system(size: 11))
                         .foregroundStyle(WebTheme.amber)
+                }
+                if let catalogMessage {
+                    Text(catalogMessage)
+                        .font(.system(size: 11))
+                        .foregroundStyle(WebTheme.blue)
                 }
 
                 // 车身涂装（可折叠，1.28 起含云端在线追加款）
@@ -100,17 +107,25 @@ struct CarWrapView: View {
 
     private func reloadCatalog() async {
         catalogRefreshing = true
-        let ok = await CarWrapCatalogService.refresh()
+        let result = await CarWrapCatalogService.refresh()
         await MainActor.run {
             wraps = CarWrapStyle.all
             textureRev &+= 1
             catalogRefreshing = false
-            loadError = ok ? nil : "暂时连接不上在线车皮目录，已显示内置车皮"
+            if result.ok {
+                let online = wraps.filter { $0.isOnline }.count
+                loadError = nil
+                catalogMessage = online > 0
+                    ? "在线车皮已同步 · 共 \(online) 款在线款可用"
+                    : "在线车皮已是最新"
+            } else {
+                loadError = "暂时连接不上在线车皮目录，已显示内置车皮"
+            }
         }
     }
 
     private func selectWrap(_ wrap: CarWrapStyle.Wrap) {
-        if wrap.isOnline && CarWrapCatalogService.cachedTextureURL(for: wrap.id) == nil {
+        if wrap.isOnline && !CarWrapCatalogService.hasTexture(for: wrap) {
             downloadingID = wrap.id
             Task {
                 let ok = await CarWrapCatalogService.ensureTexture(for: wrap)

@@ -11,15 +11,17 @@
   只能做成低频「云母闪感」；高频随机噪点会让 PNG 体积翻倍且手机屏上看不出。
 
 输出目录：
-- 默认 `wraps/`（仓库在线目录）—— 配合 wraps/catalog.json 上架，
-  用户在 App 内刷新即可看到，**不需要重新出包**。
+- 默认 `wraps/tex/`（仓库在线目录，内容寻址文件名 `online_<名称>_v<n>.png`）——
+  配合 wraps/catalog.json 上架，用户在 App 内刷新即可看到，**不需要重新出包**。
+  改色时把版本号 +1 并换文件名，永远不会命中 CDN 的旧缓存。
 - `--builtin` 输出到 `CarRemote/Resources/Wraps/`，随安装包内置（离线可用）。
 
 用法：
-    python3 scripts/gen_wraps.py             # 生成到 wraps/（在线上架用）
+    python3 scripts/gen_wraps.py             # 生成到 wraps/tex/（在线上架用）
     python3 scripts/gen_wraps.py --builtin   # 生成到 App 包内（内置款）
 新增车皮：改下面 make_paint(...) 调用即可；
-  · 想免出包 → 贴图放 wraps/ + 在 wraps/catalog.json 加一条 online_ 条目；
+  · 想免出包 → 贴图放 wraps/tex/ + 在 wraps/catalog.json 加一条 online_ 条目
+    （id 必须以 online_ 开头，path 指向 tex 下的内容寻址文件）；
   · 想内置离线 → 用 --builtin 生成并加入 CarWrapStyle.trendy。
 """
 import os
@@ -29,7 +31,7 @@ from PIL import Image
 
 W, H = 1024, 512
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "wraps")
+OUT = os.path.join(ROOT, "wraps", "tex")
 BUILTIN_OUT = os.path.join(ROOT, "CarRemote", "Resources", "Wraps")
 
 if "--builtin" in sys.argv:
@@ -52,8 +54,12 @@ def smooth_noise(h, w, cells, seed):
 def make_paint(out_name, c_dark, c_light, c_hi, seed,
                sheen=0.22, sheen_pos=0.46, sheen_w=0.055,
                bands=(1.0, 0.55, 0.28), vignette=0.16,
-               m1=16.0, m2=7.0, warm=0.0):
-    """c_dark 暗部 / c_light 亮部 / c_hi 腰线高光。"""
+               m1=16.0, m2=7.0, warm=0.0, version=1):
+    """c_dark 暗部 / c_light 亮部 / c_hi 腰线高光。
+
+    在线目录使用内容寻址文件名 online_<name>_v<n>.png：
+    改色时把 version +1 并同步更新 wraps/catalog.json 的 path / version 字段。
+    """
     rs = np.random.RandomState(seed)
     x = np.linspace(0.0, 1.0, W, dtype="float32")[None, :]
     y = np.linspace(0.0, 1.0, H, dtype="float32")[:, None]
@@ -92,10 +98,12 @@ def make_paint(out_name, c_dark, c_light, c_hi, seed,
         img[:, :, 2] *= (1 - warm)
 
     img = np.clip(img, 0, 255).astype("uint8")
-    out = os.path.join(OUT, out_name + ".png")
+    file_name = (f"online_{out_name}_v{version}.png"
+                 if os.path.basename(OUT) == "tex" else f"{out_name}.png")
+    out = os.path.join(OUT, file_name)
     Image.fromarray(img, "RGB").save(out, optimize=True)
     mean = img.reshape(-1, 3).mean(axis=0)
-    print(f"{out_name:<18} {os.path.getsize(out) / 1024:7.1f}KB  "
+    print(f"{file_name:<32} {os.path.getsize(out) / 1024:7.1f}KB  "
           f"mean=({mean[0]:.0f},{mean[1]:.0f},{mean[2]:.0f})")
 
 
@@ -103,9 +111,11 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
 
     # ---- 印第安斯灰：用户反馈原版太白、与白色车没区别 → 压暗成冷调石墨灰 ----
+    # 在线版版本号 2（v1 是被否掉的浅色版），内置版不带版本号
     make_paint("indian_gray", "#3A3F47", "#6E757F", "#9BA3AE",
                seed=41, sheen=0.16, sheen_pos=0.46, sheen_w=0.06,
-               bands=(1.0, 0.5, 0.22), vignette=0.20, m1=12.0, m2=6.0, warm=-0.02)
+               bands=(1.0, 0.5, 0.22), vignette=0.20, m1=12.0, m2=6.0, warm=-0.02,
+               version=2)
 
     # ---- 新增车皮 ----
     make_paint("midnight_purple", "#241739", "#4E3382", "#9C7CD8",

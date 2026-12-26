@@ -12,6 +12,17 @@ import CarCore
 //   - 贴图：仓库内相对路径（catalog 的 path 字段）
 //   - 双源回退，取 version 较大的一份，规避 @main 分支 CDN 缓存延迟
 //
+// 1.28.3 关键改造（解决「点了刷新却刷不出来」）：
+//   1) 多节点并发：jsDelivr 有多个 CDN 节点，各节点对 @main 的缓存 TTL 不同
+//      （最长 12 小时），单节点会把新清单卡住。实测 cdn.jsdelivr.net 仍是旧版、
+//      gcore / b-cdn / testingcf 已是新版 → 改为全部节点并发拉取取最大版本。
+//   2) 多路径兜底：清单同时写 wraps/catalog.json 与 wraps/catalog2.json，
+//      新路径在 CDN 上必然未缓存，命中即最新。
+//   3) 版本语义：顶层 versionTs（定长时间戳）为主、version（整数）为辅，
+//      跨节点比较不会因字符串/整数混用而失效。
+//   4) 贴图内容寻址：贴图放 wraps/tex/<id>_v<n>.png，改色即换文件名，
+//      永远不会命中 CDN 的旧缓存。
+//
 // 下载后的贴图缓存在 Caches/CarRemoteOnlineWraps，离线仍可使用已下载的车皮；
 // CarLocal3DAssetHandler 会优先从该缓存目录响应 carlocal://textures/wraps/<id>.png，
 // 因此云端 three.js 车模无需改动资源加载路径即可显示在线车皮。
@@ -21,23 +32,44 @@ enum CarWrapCatalogService {
     private static let owner = "shilei756"
     private static let repo = "CarRemote"
     private static let branch = "main"
-    private static let catalogPath = "wraps/catalog.json"
     private static let cacheDirName = "CarRemoteOnlineWraps"
+    private static let lastKeyDefaultsKey = "carremote.onlinewrap.catalog.key"
+
+    /// jsDelivr 各 CDN 节点（缓存相互独立），顺序即优先级
+    private static let mirrorBases: [String] = [
+        "https://cdn.jsdelivr.net/gh/\(owner)/\(repo)@\(branch)",
+        "https://gcore.jsdelivr.net/gh/\(owner)/\(repo)@\(branch)",
+        "https://jsdelivr.b-cdn.net/gh/\(owner)/\(repo)@\(branch)",
+        "https://testingcf.jsdelivr.net/gh/\(owner)/\(repo)@\(branch)"
+    ]
+    /// GitHub 原始文件（部分网络下不可达，作为兜底）
+    private static let rawBases: [String] = [
+        "https://raw.githubusercontent.com/\(owner)/\(repo)/\(branch)"
+    ]
+    /// 清单候选路径：第二个是 1.28.3 新增，CDN 上必然未缓存 → 命中即最新
+    private static let catalogPaths = ["wraps/catalog.json", "wraps/catalog2.json"]
 
     private static let lock = NSLock()
     private static var inFlight: [String: Task<Bool, Never>] = [:]
-    private static var lastCatalogVersion = -1
 
     // MARK: 数据模型
 
     private struct Catalog: Codable {
         var version: Int
+        var versionTs: String
         var wraps: [Entry]
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 0
+            versionTs = try c.decodeIfPresent(String.self, forKey: .versionTs) ?? ""
             wraps = try c.decodeIfPresent([Entry].self, forKey: .wraps) ?? []
+        }
+
+        /// 跨节点可比的版本键：优先 versionTs（定长时间戳），否则用补零整数版本
+        var sortKey: String {
+            if !versionTs.isEmpty { return versionTs }
+            return String(format: "%020d", version)
         }
     }
 
@@ -58,18 +90,28 @@ enum CarWrapCatalogService {
         }
     }
 
-    // MARK: URL 构造
-
-    private static func cdnURL(for path: String, bust: Bool = false) -> URL? {
-        let encoded = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
-        let base = "https://cdn.jsdelivr.net/gh/\(owner)/\(repo)@\(branch)/\(encoded)"
-        let s = bust ? "\(base)?t=\(Int(Date().timeIntervalSince1970))" : base
-        return URL(string: s)
+    /// 刷新结果，供 UI 给出明确反馈（不再只显示「连接不上」）
+    struct RefreshResult {
+        var ok: Bool = false
+        var total: Int = 0
+        var added: Int = 0
+        var version: String = ""
     }
 
-    private static func rawURL(for path: String) -> URL? {
-        let encoded = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
-        return URL(string: "https://raw.githubusercontent.com/\(owner)/\(repo)/\(branch)/\(encoded)")
+    // MARK: URL 构造
+
+    private static func encodePath(_ path: String) -> String {
+        path.split(separator: "/")
+            .map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
+            .joined(separator: "/")
+    }
+
+    private static func mirrorURL(base: String, path: String) -> URL? {
+        URL(string: "\(base)/\(encodePath(path))")
+    }
+
+    private static func rawURL(path: String) -> URL? {
+        URL(string: "https://raw.githubusercontent.com/\(owner)/\(repo)/\(branch)/\(encodePath(path))")
     }
 
     // MARK: 本地缓存
@@ -111,6 +153,14 @@ enum CarWrapCatalogService {
             .first
     }
 
+    /// 精确匹配「id + 版本」的缓存文件是否存在（版本升级后需要重新下载）
+    static func hasTexture(for wrap: CarWrapStyle.Wrap) -> Bool {
+        guard wrap.isOnline else { return true }
+        if wrap.version.isEmpty { return cachedTextureURL(for: wrap.id) != nil }
+        let file = cacheDirectory.appendingPathComponent("\(safeToken(wrap.id))_\(safeToken(wrap.version)).png")
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
     /// 缩略图：内置读 App Bundle，在线读本地缓存（未下载时返回 nil，由 UI 触发下载）
     static func image(for wrap: CarWrapStyle.Wrap) -> UIImage? {
         if !wrap.isOnline { return UIImage(named: wrap.textureName) }
@@ -128,16 +178,16 @@ enum CarWrapCatalogService {
     // MARK: 拉取清单
 
     /// 拉取线上车皮清单并合并到 CarWrapStyle.onlineWraps。
-    /// 双源并发读取，取版本号较大的一份，避免 jsDelivr 对 @main 的缓存延迟。
+    /// 多节点 × 多路径并发拉取，取版本号最大的一份，避免任何单一 CDN 缓存卡住更新。
     @discardableResult
-    static func refresh() async -> Bool {
-        async let cdn = fetchCatalog(from: cdnURL(for: catalogPath, bust: true))
-        async let raw = fetchCatalog(from: rawURL(for: catalogPath))
-        let c = await cdn
-        let r = await raw
-        let candidates = [c, r].compactMap { $0 }
-        guard let best = candidates.max(by: { $0.version < $1.version }) else { return false }
-        guard best.version > lastCatalogVersion else { return true }
+    static func refresh() async -> RefreshResult {
+        let candidates = await fetchAllCatalogs()
+        guard let best = candidates.max(by: { a, b in
+            if a.sortKey != b.sortKey { return a.sortKey < b.sortKey }
+            return a.wraps.count < b.wraps.count
+        }), !best.wraps.isEmpty else {
+            return RefreshResult(ok: false)
+        }
 
         let builtIn = Set(CarWrapStyle.trendy.map { $0.id })
         var seen = Set<String>()
@@ -162,20 +212,42 @@ enum CarWrapCatalogService {
                 version: e.version.isEmpty ? "1" : e.version
             )
         }
-        lastCatalogVersion = best.version
-        let changed = wraps != CarWrapStyle.onlineWraps
-        if changed {
+        guard !wraps.isEmpty else { return RefreshResult(ok: false) }
+
+        let previous = CarWrapStyle.onlineWraps
+        let added = wraps.filter { !previous.contains($0) }.count
+        if wraps != previous {
             CarWrapStyle.onlineWraps = wraps
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: CarWrapStyle.didChangeOnlineCatalog, object: nil)
             }
         }
+        UserDefaults.standard.set(best.sortKey, forKey: lastKeyDefaultsKey)
+
         // 预热当前已选中的在线车皮
         let current = SharedStore.loadCarWrap()
         if let selected = CarWrapStyle.wrap(for: current), selected.isOnline {
             Task { await ensureTexture(for: selected) }
         }
-        return true
+        return RefreshResult(ok: true, total: wraps.count, added: added, version: best.sortKey)
+    }
+
+    /// 并发拉取「所有节点 × 所有候选路径」的清单
+    private static func fetchAllCatalogs() async -> [Catalog] {
+        var urls: [URL] = []
+        for base in mirrorBases {
+            for path in catalogPaths { if let u = mirrorURL(base: base, path: path) { urls.append(u) } }
+        }
+        for path in catalogPaths { if let u = rawURL(path: path) { urls.append(u) } }
+
+        return await withTaskGroup(of: Catalog?.self, returning: [Catalog].self) { group in
+            for url in urls {
+                group.addTask { await fetchCatalog(from: url) }
+            }
+            var out: [Catalog] = []
+            for await c in group { if let c { out.append(c) } }
+            return out
+        }
     }
 
     private static func fetchCatalog(from url: URL?) async -> Catalog? {
@@ -197,7 +269,7 @@ enum CarWrapCatalogService {
     @discardableResult
     static func ensureTexture(for wrap: CarWrapStyle.Wrap) async -> Bool {
         guard wrap.isOnline, let path = wrap.remotePath else { return true }
-        if cachedTextureURL(for: wrap.id) != nil { return true }
+        if hasTexture(for: wrap) { return true }
 
         let key = "\(wrap.id)_\(wrap.version)"
         lock.lock()
@@ -216,22 +288,40 @@ enum CarWrapCatalogService {
     }
 
     private static func downloadTexture(id: String, version: String, path: String) async -> Bool {
-        guard let cdn = cdnURL(for: path, bust: true), let raw = rawURL(for: path) else { return false }
-        for url in [cdn, raw] {
-            do {
-                var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-                req.setValue("image/png", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: req)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      data.count > 1000,
-                      data.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { continue }
-                let file = cacheDirectory.appendingPathComponent("\(safeToken(id))_\(safeToken(version)).png")
-                try data.write(to: file, options: .atomic)
-                return true
-            } catch {
-                continue
+        var urls: [URL] = []
+        for base in mirrorBases { if let u = mirrorURL(base: base, path: path) { urls.append(u) } }
+        if let u = rawURL(path: path) { urls.append(u) }
+        guard !urls.isEmpty else { return false }
+
+        // 缓存文件名按 id + 版本命名，与 cachedTextureURL 的查找规则一致
+        let fileName = "\(safeToken(id))_\(safeToken(version)).png"
+
+        // 任一节点拿到合法 PNG 即成功
+        return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
+            for url in urls {
+                group.addTask { await downloadPNG(from: url, fileName: fileName) }
             }
+            var ok = false
+            for await r in group {
+                if r { ok = true; group.cancelAll() }
+            }
+            return ok
         }
-        return false
+    }
+
+    private static func downloadPNG(from url: URL, fileName: String) async -> Bool {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        req.setValue("image/png", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  data.count > 1000,
+                  data.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return false }
+            let file = cacheDirectory.appendingPathComponent(fileName)
+            try data.write(to: file, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 }

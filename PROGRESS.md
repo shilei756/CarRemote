@@ -156,6 +156,30 @@
 - 生效方式：用户在「我的 → 个性车皮」点右上角刷新（联网）即可看到 10 款新皮肤并切换，**不需要重新安装**；首次点选会下载贴图到本地缓存，之后离线可用。
 - App 版本 1.28.2 / build 153。
 
+### 2026-12-26 08:55 · 会话C（1.28.3 修好在线车皮刷新：多节点 + 多路径 + 内容寻址）
+- 现象：用户点了「刷新」没反应，截图里只有 1 条旧的「星云紫（在线）」。
+- 根因（实测）：
+  - App 写死的源是 `cdn.jsdelivr.net`，该节点对 `@main` 分支的缓存 TTL 最长 12 小时，
+    push 后仍返回旧清单；同仓库 `gcore.jsdelivr.net` / `jsdelivr.b-cdn.net` /
+    `testingcf.jsdelivr.net` 已是新版（version 2 / 11 条）；
+  - 备用的 `raw.githubusercontent.com` 在用户网络下拉不到；
+  - 旧客户端只有双源，且 `version` 为单一整数，无法跨节点比较。
+- 改造（`CarWrapCatalogService.swift`）：
+  1. **多节点并发**：cdn / gcore / b-cdn / testingcf 四个 jsDelivr 节点 + raw，
+     × 2 个清单候选路径 = 10 个请求并发拉取，取版本号最大的一份。
+  2. **多路径兜底**：清单同时写 `wraps/catalog.json` 与 `wraps/catalog2.json`，
+     新路径在 CDN 上必然未缓存 → 命中即最新。
+  3. **版本语义**：顶层新增 `versionTs`（定长时间戳字符串）为主、`version`（整数）为辅，
+     跨节点比较不会因字符串/整数混用失效。
+  4. **贴图内容寻址**：贴图迁到 `wraps/tex/<id>_v<n>.png`，改色即换文件名，
+     永不命中 CDN 旧缓存；旧路径文件保留，兼容 CDN 上仍缓存着的 v2 清单。
+  5. **下载判断按版本**：`hasTexture(for:)` 精确匹配「id + 版本」，避免版本升级后
+     误用旧缓存；贴图下载也走多节点，任一节点成功即可。
+  6. **UI 反馈**：刷新后明确显示「在线车皮已同步 · 共 N 款在线款可用」，
+     不再像没反应（`CarWrapView.swift` 新增 `catalogMessage`）。
+- `scripts/gen_wraps.py` 输出目录改为 `wraps/tex/`，文件名带 `online_<名称>_v<n>` 内容寻址后缀。
+- App 版本 1.28.3 / build 154。
+
 ### 2026-12-26 08:45 · 会话C（1.28.2 出包完成）
 - 构建 `51872285018` success，产物 `CarRemote-1.28.2-b292-20261226-0043-f753fdf.ipa`（44MB，1.28.2 / build 153）。
 - 已核验：内置仅含压暗版 `indian_gray.png`（9 款新车皮走在线，不占包体）、`catalog.json` 不入包；`baseH` 相机补偿、透明 PNG 快照、资源版本 `20261225e` 均保留。
