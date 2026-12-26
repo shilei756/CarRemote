@@ -14,8 +14,9 @@
 | `源码/CarWrapCatalogService.swift` | iOS 在线车皮完整实现 | 逻辑参照，可直接翻译成 Kotlin |
 | `源码/CarPlateView.swift` | iOS 车牌编辑页（省份选择 + 键盘 + 微调） | UI 参照 |
 | `源码/gen_wraps.py` | 车皮贴图生成脚本（纯色金属漆） | 生成新车皮贴图 |
-| `资源可直接拷贝/Cloud3D/` | `plateart.js`、`plate.css`、`index.html`、`bundle.min.js`、GA36 字体 | **可直接搬进安卓项目** |
-| `资源可直接拷贝/wraps/` | 清单样例 + 15 张车皮贴图 | 在线车皮初始资源 |
+| `资源可直接拷贝/使用说明.md` | 哪些文件可直接拷贝、哪些以仓库为准 | 拷贝前必读 |
+| `资源可直接拷贝/Cloud3D/` | `plateart.js`、`plate.css`、`plate-preview.html`、GA36 字体 | **车牌绘制可直接搬进安卓项目** |
+| `资源可直接拷贝/在线车皮/` | 清单格式样例（catalog*.json） | 车皮协议的离线参照 |
 
 ## 三块功能的移植要点
 
@@ -48,3 +49,7 @@
 ## 两点提醒
 - 车牌/车皮的**贴图资源不要进包**，全部走 CDN，否则每次改色都要重出包（安卓端同理）。
 - 3D 车模 GLB 与 `bundle.min.js` 的坐标基准：车模 `model.position.y = 0`（参照 App 是 -0.6），`PLATE_FIT` 标定表已按 +0.6 修正，**移植时不要再叠加偏移**。
+
+
+## 附：单文件版
+本规格另有单文件合订版 `CarRemote-安卓移植规格-单文件完整版-v1.28.7.md`（全部内容合并在一个 Markdown 里，含四份 JSON 参数表附录），便于直接发给别人或贴进代码托管。
