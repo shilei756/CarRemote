@@ -129,3 +129,8 @@
   - `CarWrapView.swift`：动态列表 + 「在线」角标 + 刷新按钮 + 首次点选先下载贴图再保存；`CloudCar3DView.swift`：在线贴图未缓存时下载完成后补一次 `setWrap`；`CarModelStage.swift`：快照 key 带在线车皮版本；`DashboardView.swift`：进主页后台刷新目录。
 - 以后新增车皮步骤：① 把 PNG 放进仓库（如 `wraps/my_wrap.png`）；② 在 `wraps/catalog.json` 的 `wraps` 数组加一条 `{"id":"online_xxx","name":"名称","subtitle":"简介","path":"wraps/my_wrap.png","version":"1"}` 并递增顶层 `version`；③ 若需立刻生效可 purge `https://purge.jsdelivr.net/gh/shilei756/CarRemote@main/wraps/catalog.json`。用户打开 App 即可看到并切换，无需重新安装。
 - App 版本 1.28.0 / build 151。
+
+### 2026-12-26 08:20 · 会话C（1.28.0 出包完成）
+- 构建 `51869641193` success，产物 `CarRemote-1.28.0-b290-20261226-0019-7178a17.ipa`（44MB，1.28.0 / build 151）。
+- 已核验线上 `wraps/catalog.json` 与示例贴图 `galaxy.png` 经 jsDelivr / raw 双源可达；IPA 内 `baseH` 相机补偿、透明 PNG 快照、`20261225e` 资源版本均保留。
+- 交付文件：`/workspace/CarRemote-1.28.0-在线车皮免出包-b290.ipa`
