@@ -180,6 +180,12 @@
 - `scripts/gen_wraps.py` 输出目录改为 `wraps/tex/`，文件名带 `online_<名称>_v<n>` 内容寻址后缀。
 - App 版本 1.28.3 / build 154。
 
+### 2026-12-26 09:13 · 会话C（1.28.3 出包完成）
+- 首次构建 `51873547645` 被 GitHub 侧取消（非编译错误），`gh run rerun --failed` 后成功。
+- 产物 `CarRemote-1.28.3-b293-20261226-0112-8002545.ipa`（44MB，1.28.3 / build 154）。
+- 已核验二进制含四个 CDN 节点域名、`catalog2.json`、`versionTs` 字段与「已同步 / 在线款可用」反馈文案；内置仅保留压暗版 `indian_gray.png`。
+- 交付文件：`/workspace/CarRemote-1.28.3-修好在线车皮刷新-b293.ipa`
+
 ### 2026-12-26 08:45 · 会话C（1.28.2 出包完成）
 - 构建 `51872285018` success，产物 `CarRemote-1.28.2-b292-20261226-0043-f753fdf.ipa`（44MB，1.28.2 / build 153）。
 - 已核验：内置仅含压暗版 `indian_gray.png`（9 款新车皮走在线，不占包体）、`catalog.json` 不入包；`baseH` 相机补偿、透明 PNG 快照、资源版本 `20261225e` 均保留。
