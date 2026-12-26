@@ -47,6 +47,9 @@ struct CloudCar3DView: UIViewRepresentable {
     var snapshotKey: String? = nil
     /// 1.26：开屏（intro）模式下不写缓存 —— 开屏是深色影棚，缓存图与主页白底不一致
     var isIntroStage: Bool = false
+    /// 1.27.5：旧舞台基准高度。舞台铺满车况卡上方全部空间后，JS 按实际视口高度 /
+    /// 基准高度补偿相机距离，做到「框变大、车模像素大小不变」。
+    var baseHeight: CGFloat? = nil
 
     // 1.25：云端同款 three.js 引擎与全部 GLB/贴图已内置 App，走 carlocal:// 本地协议，
     // 冷启动零网络等待，动画衔接不再受远端下载速度影响。
@@ -401,6 +404,9 @@ struct CloudCar3DView: UIViewRepresentable {
                 + "&stageHeight=\(Int(r.height))"
                 + "&stageWidth=\(Int(r.width))"
                 + "&screenHeight=\(Int(screen.height))"
+        }
+        if introStageRect == nil, let baseHeight, baseHeight > 0 {
+            url += "&baseH=\(Int(baseHeight.rounded()))"
         }
         return url
     }

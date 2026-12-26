@@ -109,6 +109,9 @@ struct DashboardView: View {
             // 自定义壁纸 scaledToFill 会把外层坐标系撑开、把顶栏推进状态栏区，导致按钮点不到。
             ScrollView {
                     VStack(spacing: 12) {
+                      // 1.27.5：顶部行 + 车模舞台占位 + 状态胶囊合成一个容器，
+                      // 底层铺满全幅 3D 舞台（满宽、直达车况卡片上沿），消除夜间矩形补丁。
+                      VStack(spacing: 12) {
                         // 顶部行：车名 DIY 胶囊 + 刷新钮齐平（iOS 26 导航栏会把按钮重塑成图标导致文字被裁，故放内容区）
                         HStack {
                             // 1.15.9：车牌（车名）胶囊 + 下方时段问候语「XX好，尊贵的车主」
@@ -178,6 +181,18 @@ struct DashboardView: View {
                         }
                         if let status = appState.status {
                             carStage(status: status)
+                        }
+                      }
+                      // 全幅云端车模舞台：铺满顶部行到车况卡片上沿的全部空间，
+                      // 宽度钉死为屏幕全宽（抵消外层 16pt 水平内边距），不改变任何卡片布局高度。
+                      .background(alignment: .top) {
+                          if let status = appState.status {
+                              fullBleedCarStage(status: status)
+                                  .frame(width: UIScreen.main.bounds.width)
+                                  .frame(maxHeight: .infinity)
+                          }
+                      }
+                        if let status = appState.status {
                             // 1.16.3：上报车况栏卡片的 frame（屏幕坐标），作为水花/积雪落点，
                             // 并将效果严格限制在卡片宽度内，不再画满整屏。
                             vehicleInfoCard(status: status)
@@ -398,11 +413,36 @@ struct DashboardView: View {
 
     // MARK: - 浮动车模（网页版 car-stage：3D 车模/车图浮动 + 椭圆阴影 + 车况标签）
 
+    /// 1.27.5：全幅云端车模舞台，铺满「车况贴片」上方所有空间。
+    /// stageBaseHeight=358 是旧舞台高度，JS 按实际视口高度 / 358 补偿相机距离，
+    /// 做到「框放大、车模像素大小不变」，夜间模式下不再有居中的矩形补丁。
+    private func fullBleedCarStage(status: CarStatus) -> some View {
+        let style = settings.carModelStyle
+        let activeGLB = style.model3DName ?? "c211.glb"
+        return CarVisual3DStage(
+            style: style,
+            doorsAndWindows: status.doorsAndWindows,
+            vehicleStarted: status.isVehicleStarted,
+            wheelsRolling: status.shouldRollWheels,
+            car3DEnabled: true,
+            fullBleed: true,
+            stageBaseHeight: 358
+        )
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: CarStageRectKey.self, value: geo.frame(in: .global))
+            }
+        )
+        .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")
+    }
+
     private func carStage(status: CarStatus) -> some View {
         VStack(spacing: 0) {
-            // 1.15.7：按用户要求去掉「车辆/座舱」切换胶囊与座舱内部视角，
-            // 车模区只保留车外展示（原 CockpitStage 包装整体移除）。
-            carModelContent(status: status, isCockpit: false)
+            // 1.27.5：3D 舞台已铺满整个上半区，这里只保留等高占位（不拦截触摸，
+            // 让拖动 / 捏合直接落到下层的全幅 WebView 上）。
+            Color.clear
+                .frame(height: 366)
+                .allowsHitTesting(false)
 
             // 车况状态徽章（网页版 carStateTags）：1.15.7 改为多条横向排布，
             // 有异常时把所有状态（车门未锁/车窗未关/天窗未关/已启动）并排显示，全部正常才显示绿色胶囊。

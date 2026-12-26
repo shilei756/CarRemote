@@ -104,3 +104,12 @@
 - 构建 `51788933132` success，产物 `CarRemote-1.27.4-b288-20261225-1313-086e87a.ipa`（44MB，1.27.4 / build 149）。
 - 已核验 IPA 内 `bundle.min.js` 透明 PNG 快照与 `resize(resetCam)`、`index.html` 资源版本 `20261225d` 均保留。
 - 交付文件：`/workspace/CarRemote-1.27.4-修复双车分身-b288.ipa`
+
+### 2026-12-26 08:05 · 会话C（1.27.5 全幅舞台，消除夜间矩形补丁）
+- 真机反馈：夜间模式下车模区是一块居中的矩形补丁，要求把舞台框放大到车况贴片上方的全部空间。
+- 根因：舞台 WebView 只有 `screen-24` 宽、358pt 高，WebGL 地台/倒影被限制在这块矩形内，与夜间深色壁纸形成明显边界。
+- 改了什么：
+  - `DashboardView.swift`：把顶部行 + 车模占位 + 状态胶囊包成容器，通过 `.background(alignment: .top)` 铺一层 `fullBleedCarStage`（宽度钉死 `UIScreen.main.bounds.width`，高度撑满容器直到车况卡片上沿）；原 `carStage` 改等高 366pt 透明占位 + `.allowsHitTesting(false)` 保证手势落到下层 WebView；车况卡片位置与高度完全不变。
+  - `CarModelStage.swift`：`CarVisual3DStage` 新增 `fullBleed` / `stageBaseHeight`；全幅模式不再自设固定高度，悬浮控件层禁用命中；快照 key 升 `_p4`。
+  - `CloudCar3DView.swift` / `bundle.min.js`：非 intro 模式传 `&baseH=358`，`computeFit` 末尾按 `canvas.clientHeight / baseH` 补偿相机 radius，做到「框放大、车模像素大小不变」。资源版本 `20261225e`。
+- App 版本 1.27.5 / build 150。

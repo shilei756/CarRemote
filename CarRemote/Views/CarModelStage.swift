@@ -523,6 +523,10 @@ struct CarVisual3DStage: View {
     var minimalChrome = false
     /// 车模视口高度（首页铺满用），nil 沿用正式版 200 / 288
     var stageHeight: CGFloat? = nil
+    /// 1.27.5：全幅舞台模式 —— 铺满父容器（车况卡片上方全部空间），不再自设固定高度
+    var fullBleed: Bool = false
+    /// 1.27.5：旧舞台基准高度，供 JS 补偿相机距离、保持车模像素大小不变
+    var stageBaseHeight: CGFloat? = nil
     /// 强制进入车内第一视角（借用 c211 完整分件座舱）
     var cockpitOverride = false
 
@@ -599,7 +603,8 @@ struct CarVisual3DStage: View {
         let plate = CarPlateConfig.load()
         let plateTag = plate.on && plate.type != .none ? "\(plate.prov)\(plate.num)\(plate.type.rawValue)" : "off"
         // 1.27.3：改为透明 PNG 快照，换 _p3 让旧白底 JPEG 覆盖安装后立即失效
-        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p3"
+        // 1.27.5：全幅舞台视口变了，换 _p4 让旧尺寸快照失效重截
+        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p4"
     }
 
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。
@@ -651,7 +656,8 @@ struct CarVisual3DStage: View {
                                     cloud3DReady = true
                                 },
                                 paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false),
-                                snapshotKey: snapshotCacheKey(modelName: name)
+                                snapshotKey: snapshotCacheKey(modelName: name),
+                                baseHeight: stageBaseHeight
                             )
                             .id("cloud3d-\(name)")
                             // 就绪前隐藏 WebView，避免空页面/底层色透出；就绪后瞬时显示
@@ -734,9 +740,14 @@ struct CarVisual3DStage: View {
                 #if CAKOCHE
                 .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 300 : 260))
                 #else
-                .frame(height: (stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310))
-                              + (stageHeight == nil ? 48 : 0))
-                .frame(height: stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310),
+                // 1.27.5：全幅舞台铺满父容器，不再自设固定高度，消除夜间模式下的矩形补丁
+                .frame(maxWidth: fullBleed ? .infinity : nil,
+                       maxHeight: fullBleed ? .infinity : nil)
+                .frame(height: fullBleed ? nil :
+                    ((stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310))
+                        + (stageHeight == nil ? 48 : 0)))
+                .frame(height: fullBleed ? nil :
+                    (stageHeight ?? (cockpitInterior || cockpitOverride ? 340 : 310)),
                        alignment: .bottom)
                 #endif
 
@@ -798,8 +809,8 @@ struct CarVisual3DStage: View {
                 .padding(.horizontal, 2)
                 .padding(.top, 2)
                 // 切入车内视角后隐藏舞台悬浮控件，放大的画面更干净
-                .opacity(minimalChrome ? 0 : (cockpitInterior ? 0 : 1))
-                .allowsHitTesting(!minimalChrome && !cockpitInterior)
+                .opacity(minimalChrome || fullBleed ? 0 : (cockpitInterior ? 0 : 1))
+                .allowsHitTesting(!minimalChrome && !fullBleed && !cockpitInterior)
 
             }
 
