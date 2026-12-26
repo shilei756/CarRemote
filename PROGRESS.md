@@ -113,3 +113,8 @@
   - `CarModelStage.swift`：`CarVisual3DStage` 新增 `fullBleed` / `stageBaseHeight`；全幅模式不再自设固定高度，悬浮控件层禁用命中；快照 key 升 `_p4`。
   - `CloudCar3DView.swift` / `bundle.min.js`：非 intro 模式传 `&baseH=358`，`computeFit` 末尾按 `canvas.clientHeight / baseH` 补偿相机 radius，做到「框放大、车模像素大小不变」。资源版本 `20261225e`。
 - App 版本 1.27.5 / build 150。
+
+### 2026-12-26 08:10 · 会话C（1.27.5 出包完成）
+- 构建 `51867921089` success，产物 `CarRemote-1.27.5-b289-20261226-0009-5f582cb.ipa`（44MB，1.27.5 / build 150）。
+- 已核验 IPA 内 `bundle.min.js` 的 `baseH` 相机距离补偿与透明 PNG 快照、`index.html` 资源版本 `20261225e`。
+- 交付文件：`/workspace/CarRemote-1.27.5-全幅舞台去补丁-b289.ipa`
