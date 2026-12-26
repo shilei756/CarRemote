@@ -76,6 +76,8 @@ window.PlateArt = (function () {
         g.clip();
 
         // 底色：上沿偏深、中段受光、下沿收暗，模拟微弧牌面的漫反射
+        // 1.28.7：加深蓝底（原先偏浅），并把叠加的白光整体压低，
+        // 让蓝牌在车身上颜色更纯、白字对比更强。
         const base = g.createLinearGradient(0, 0, 0, H);
         if (green) {
             base.addColorStop(0, '#e8fce2');
@@ -84,52 +86,53 @@ window.PlateArt = (function () {
             base.addColorStop(.86, '#33a449');
             base.addColorStop(1, '#1e7c37');
         } else {
-            base.addColorStop(0, '#0d4d99');
-            base.addColorStop(.12, '#0a4797');
-            base.addColorStop(.42, '#07408c');
-            base.addColorStop(.74, '#053573');
-            base.addColorStop(1, '#02204f');
+            base.addColorStop(0, '#0a4396');
+            base.addColorStop(.12, '#083a8c');
+            base.addColorStop(.42, '#06317e');
+            base.addColorStop(.74, '#052768');
+            base.addColorStop(1, '#031b4b');
         }
         g.fillStyle = base;
         g.fillRect(0, 0, W, H);
 
-        // 中央提亮 + 四周收暗 → 弧面感
+        // 中央提亮 + 四周收暗 → 弧面感（1.28.7：中央白光减半，避免冲淡蓝底）
         const glow = g.createRadialGradient(W * .48, H * .28, H * .05, W * .5, H * .54, W * .58);
-        glow.addColorStop(0, green ? 'rgba(255,255,255,.32)' : 'rgba(70,140,255,.06)');
-        glow.addColorStop(.42, 'rgba(255,255,255,.05)');
-        glow.addColorStop(1, 'rgba(0,0,0,.18)');
+        glow.addColorStop(0, green ? 'rgba(255,255,255,.28)' : 'rgba(70,140,255,.05)');
+        glow.addColorStop(.42, 'rgba(255,255,255,.02)');
+        glow.addColorStop(1, 'rgba(0,0,0,.20)');
         g.fillStyle = glow;
         g.fillRect(0, 0, W, H);
 
         // 顶灯在牌面上的横向光带：上亮下暗，是真实车牌最明显的反光特征
+        // （1.28.7：光带强度减半，白字不再被洗掉）
         const hb = g.createLinearGradient(0, 0, 0, H * .78);
-        hb.addColorStop(0, 'rgba(255,255,255,.03)');
-        hb.addColorStop(.20, 'rgba(255,255,255,.10)');
-        hb.addColorStop(.36, 'rgba(255,255,255,.06)');
-        hb.addColorStop(.62, 'rgba(255,255,255,.03)');
+        hb.addColorStop(0, 'rgba(255,255,255,.015)');
+        hb.addColorStop(.20, 'rgba(255,255,255,.055)');
+        hb.addColorStop(.36, 'rgba(255,255,255,.035)');
+        hb.addColorStop(.62, 'rgba(255,255,255,.015)');
         hb.addColorStop(1, 'rgba(255,255,255,0)');
         g.fillStyle = hb;
         g.fillRect(0, 0, W, H);
 
-        // 一条边缘较紧的斜向镜面光，模拟灯管在反光膜上的成像
+        // 一条边缘较紧的斜向镜面光，模拟灯管在反光膜上的成像（1.28.7：减半）
         g.save();
         g.translate(W * .015, 0);
         g.rotate(-.19);
         const bw = W * .085;
         const mg = g.createLinearGradient(0, 0, bw, 0);
         mg.addColorStop(0, 'rgba(255,255,255,0)');
-        mg.addColorStop(.30, 'rgba(255,255,255,.07)');
-        mg.addColorStop(.45, 'rgba(255,255,255,.17)');
-        mg.addColorStop(.55, 'rgba(255,255,255,.14)');
-        mg.addColorStop(.74, 'rgba(255,255,255,.05)');
+        mg.addColorStop(.30, 'rgba(255,255,255,.035)');
+        mg.addColorStop(.45, 'rgba(255,255,255,.085)');
+        mg.addColorStop(.55, 'rgba(255,255,255,.07)');
+        mg.addColorStop(.74, 'rgba(255,255,255,.025)');
         mg.addColorStop(1, 'rgba(255,255,255,0)');
         g.fillStyle = mg;
         g.fillRect(0, -H, bw, H * 3);
         g.restore();
 
-        // 反光膜的细纹（极淡的 45° 规则纹，凑近才有）
+        // 反光膜的细纹（极淡的 45° 规则纹，凑近才有）（1.28.7：再减淡一半）
         g.save();
-        g.globalAlpha = .038;
+        g.globalAlpha = .018;
         g.strokeStyle = '#ffffff';
         g.lineWidth = 1;
         for (let i = -H; i < W + H; i += 13) {
@@ -144,9 +147,9 @@ window.PlateArt = (function () {
         g.fillRect(0, 0, W, H);
         g.restore();
 
-        // 左上到右下的整体明暗，避免牌面像纯色块
+        // 左上到右下的整体明暗，避免牌面像纯色块（1.28.7：左上提亮减半）
         const dg = g.createLinearGradient(0, 0, W, H);
-        dg.addColorStop(0, 'rgba(255,255,255,.07)');
+        dg.addColorStop(0, 'rgba(255,255,255,.03)');
         dg.addColorStop(.55, 'rgba(255,255,255,0)');
         dg.addColorStop(1, 'rgba(0,0,0,.12)');
         g.fillStyle = dg;
@@ -221,27 +224,29 @@ window.PlateArt = (function () {
             const inkW = Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
             // 汉字笔画密度差很多：吉、川这种稀疏字看着小要补粗，鲁、黑这种密字补粗就糊
             const ratio = han ? inkRatio(c) : 0;
-            // 横向压到真牌的瘦长字身（只压不拉），稀疏字适当放宽一点
-            const cap = (han ? (ratio < .33 ? 108 : 103) : 96) * k;
+        // 1.28.7：字符加粗、减少横向压缩、减弱阴影 → 白字在小尺寸下不糊
+        // 横向压到真牌的瘦长字身（只压不拉），1.28.7 适当放宽让笔画更饱满
+        const cap = (han ? (ratio < .33 ? 114 : 108) : 101) * k;
             const sx = Math.min(1, cap / inkW);
             const dx = -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;
 
             g.save();
             g.translate(cx, H / 2);
             g.scale(sx, 1);
-            // 压印感：字下方一层很浅的投影
-            g.shadowColor = green ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.30)';
-            g.shadowBlur = 1.6 * k * px;
-            g.shadowOffsetY = 1.2 * k * px;
+            // 压印感：字下方一层很浅的投影（1.28.7：模糊减半，避免边缘发虚）
+            g.shadowColor = green ? 'rgba(255,255,255,.20)' : 'rgba(0,0,0,.26)';
+            g.shadowBlur = 0.9 * k * px;
+            g.shadowOffsetY = 1.0 * k * px;
             g.fillStyle = ink;
             const yy = (asc - desc) / 2;
             g.fillText(c, dx, yy);
             // 压扁后笔画会变细，描边补回浓度：稀疏字补得多、密集字几乎不补
+            // （1.28.7：整体加粗，白字边缘更实、更清晰）
             g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
             g.strokeStyle = ink;
             g.lineWidth = han
-                ? fs * (ratio >= .36 ? .007 : ratio >= .33 ? .022 : .034)
-                : fs * (inkW > cap * .45 ? .009 : .019) / Math.max(.55, sx);
+                ? fs * (ratio >= .36 ? .011 : ratio >= .33 ? .030 : .044)
+                : fs * (inkW > cap * .45 ? .013 : .027) / Math.max(.55, sx);
             g.strokeText(c, dx, yy);
             g.restore();
         });
@@ -251,9 +256,9 @@ window.PlateArt = (function () {
             const mx = (centerOf(1) + centerOf(2)) / 2;
             const r = 12.6 * k;
             g.save();
-            g.shadowColor = green ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.30)';
-            g.shadowBlur = 1.6 * k * px;
-            g.shadowOffsetY = 1.2 * k * px;
+            g.shadowColor = green ? 'rgba(255,255,255,.20)' : 'rgba(0,0,0,.26)';
+            g.shadowBlur = 0.9 * k * px;
+            g.shadowOffsetY = 1.0 * k * px;
             g.fillStyle = ink;
             g.beginPath();
             g.arc(mx, H / 2, r, 0, Math.PI * 2);
@@ -272,8 +277,9 @@ window.PlateArt = (function () {
         g.beginPath(); g.moveTo(18, H - 7.5); g.lineTo(W - 18, H - 7.5); g.stroke();
         g.restore();
 
-        g.lineWidth = 6.5;
-        g.strokeStyle = green ? 'rgba(255,255,255,.88)' : 'rgba(250,252,255,.80)';
+        // （1.28.7：白边收窄、透明度略降，避免牌缘发虚抢白字的视觉重心）
+        g.lineWidth = 5.5;
+        g.strokeStyle = green ? 'rgba(255,255,255,.82)' : 'rgba(248,251,255,.72)';
         roundRect(g, 13, 13, W - 26, H - 26, 13);
         g.stroke();
         g.lineWidth = 3;
@@ -304,14 +310,15 @@ window.PlateArt = (function () {
         screw(44, 42); screw(W - 44, 42); screw(44, H - 42); screw(W - 44, H - 42);
 
         // 夜间：路灯/车灯是 LED 冷白，反光膜会整体偏青蓝，顶灯那一块更亮
+        // （1.28.7：冷白叠加大幅减弱，否则夜间蓝牌会整块泛青发浅）
         if (cfg && cfg.night) {
             g.save();
             g.globalCompositeOperation = 'overlay';
-            g.fillStyle = 'rgba(96,168,214,.34)';
+            g.fillStyle = 'rgba(96,168,214,.18)';
             g.fillRect(0, 0, W, H);
             g.globalCompositeOperation = 'source-over';
             const nb = g.createLinearGradient(0, 0, 0, H * .55);
-            nb.addColorStop(0, 'rgba(196,228,255,.20)');
+            nb.addColorStop(0, 'rgba(196,228,255,.11)');
             nb.addColorStop(1, 'rgba(196,228,255,0)');
             g.fillStyle = nb;
             g.fillRect(0, 0, W, H);
