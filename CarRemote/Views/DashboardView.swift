@@ -239,6 +239,8 @@ struct DashboardView: View {
                 await appState.refreshStatus()
             }
             .task {
+                // 1.28：后台刷新在线车皮目录与当前已选车皮贴图（不阻塞首屏）
+                Task { await CarWrapCatalogService.refresh() }
                 // 1.15.7：进入控车页时请求定位并获取实时天气（上下文驱动，不在启动弹权限）
                 weatherService.refresh()
                 if viewModel.acMode == .new {

@@ -1,15 +1,23 @@
 import SwiftUI
 import CarCore
 
-// MARK: - 1.22 个性车皮（11 款个性涂装含印第安斯灰 + 轮毂 + 刹车钳）
+// MARK: - 1.22 个性车皮（12 款内置 + 云端在线追加 + 轮毂 + 刹车钳）
 /// 对标截图：纯色车身 + 车门/引擎盖大图案贴花。本地 RealityKit 与云端 three.js
 /// 共用 CarWrapStyle 定义与同名贴图，切换后两端车模同步更新。
+/// 1.28 起支持在线车皮：清单与贴图由仓库 wraps/catalog.json 下发，新增车皮无需出包。
 /// 车身 / 轮毂 / 卡钳三大块可折叠。
 struct CarWrapView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedWrap: String = CarWrapStyle.safeWrapID(SharedStore.loadCarWrap())
     @State private var selectedWheel: String = SharedStore.loadWheelStyle()
     @State private var selectedCaliper: String = SharedStore.loadCaliperColor()
+    /// 1.28：内置 + 在线合并后的车皮列表
+    @State private var wraps: [CarWrapStyle.Wrap] = CarWrapStyle.all
+    @State private var downloadingID: String? = nil
+    @State private var catalogRefreshing = false
+    @State private var loadError: String? = nil
+    /// 贴图下载完成后递增，触发缩略图重绘
+    @State private var textureRev = 0
 
     // 折叠状态：默认展开车身，收起轮毂与卡钳，避免一屏太长不好找
     @State private var expandBody = true
@@ -23,16 +31,21 @@ struct CarWrapView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(WebTheme.blue)
-                    Text("选择涂装后，本地与云端车模会同步切换。点标题可展开/收起分类。")
+                    Text("选择涂装后，本地与云端车模会同步切换。带「在线」角标的车皮由云端下发，新增无需更新安装包。")
                         .font(.system(size: 12))
                         .foregroundStyle(WebTheme.faint)
                 }
+                if let loadError {
+                    Text(loadError)
+                        .font(.system(size: 11))
+                        .foregroundStyle(WebTheme.amber)
+                }
 
-                // 车身涂装（可折叠，1.27.2 起含印第安斯灰金属漆）
+                // 车身涂装（可折叠，1.28 起含云端在线追加款）
                 foldSection(title: "车身涂装", system: "car.fill",
                             isExpanded: $expandBody,
-                            badge: "\(CarWrapStyle.trendy.count) 款") {
-                    wrapGrid(CarWrapStyle.trendy)
+                            badge: "\(wraps.count) 款") {
+                    wrapGrid(wraps)
                 }
 
                 // 轮毂配色（可折叠）
@@ -59,15 +72,69 @@ struct CarWrapView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: CompatToolbarPlacement.topTrailing) {
-                Button("完成") { dismiss() }
+                HStack(spacing: 12) {
+                    Button {
+                        Task { await reloadCatalog() }
+                    } label: {
+                        if catalogRefreshing {
+                            ProgressView().scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                    }
+                    .disabled(catalogRefreshing)
                     .foregroundStyle(WebTheme.blue)
+                    .accessibilityLabel("刷新在线车皮清单")
+                    Button("完成") { dismiss() }
+                        .foregroundStyle(WebTheme.blue)
+                }
             }
         }
+        .task { await reloadCatalog() }
+        .onReceive(NotificationCenter.default.publisher(for: CarWrapStyle.didChangeOnlineCatalog)) { _ in
+            wraps = CarWrapStyle.all
+            textureRev &+= 1
+        }
+    }
+
+    private func reloadCatalog() async {
+        catalogRefreshing = true
+        let ok = await CarWrapCatalogService.refresh()
+        await MainActor.run {
+            wraps = CarWrapStyle.all
+            textureRev &+= 1
+            catalogRefreshing = false
+            loadError = ok ? nil : "暂时连接不上在线车皮目录，已显示内置车皮"
+        }
+    }
+
+    private func selectWrap(_ wrap: CarWrapStyle.Wrap) {
+        if wrap.isOnline && CarWrapCatalogService.cachedTextureURL(for: wrap.id) == nil {
+            downloadingID = wrap.id
+            Task {
+                let ok = await CarWrapCatalogService.ensureTexture(for: wrap)
+                await MainActor.run {
+                    downloadingID = nil
+                    if ok {
+                        textureRev &+= 1
+                        selectedWrap = wrap.id
+                        SharedStore.saveCarWrap(wrap.id)
+                    } else {
+                        loadError = "在线车皮「\(wrap.name)」下载失败，请检查网络后重试"
+                    }
+                }
+            }
+            return
+        }
+        selectedWrap = wrap.id
+        SharedStore.saveCarWrap(wrap.id)
     }
 
     // MARK: 涂装网格
     private func wrapGrid(_ items: [CarWrapStyle.Wrap]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+        let _ = textureRev  // 贴图缓存就绪后触发缩略图重绘
+        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             ForEach(items) { wrap in wrapCard(wrap) }
         }
     }
@@ -140,9 +207,9 @@ struct CarWrapView: View {
     // MARK: 涂装卡片
     private func wrapCard(_ wrap: CarWrapStyle.Wrap) -> some View {
         let selected = selectedWrap == wrap.id
+        let downloading = downloadingID == wrap.id
         return Button {
-            selectedWrap = wrap.id
-            SharedStore.saveCarWrap(wrap.id)
+            selectWrap(wrap)
         } label: {
             VStack(spacing: 0) {
                 ZStack(alignment: .topTrailing) {
@@ -151,12 +218,39 @@ struct CarWrapView: View {
                             .fill(LinearGradient(colors: [WebTheme.card2, WebTheme.bg0],
                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
                             .overlay(Image(systemName: "car.fill").font(.system(size: 30)).foregroundStyle(WebTheme.faint))
-                    } else if let img = UIImage(named: wrap.textureName) {
+                    } else if let img = CarWrapCatalogService.image(for: wrap) {
                         Image(uiImage: img)
                             .resizable()
                             .scaledToFill()
                     } else {
                         Rectangle().fill(WebTheme.card2)
+                            .overlay(
+                                VStack(spacing: 4) {
+                                    if downloading {
+                                        ProgressView().scaleEffect(0.8)
+                                    } else {
+                                        Image(systemName: "arrow.down.circle")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(WebTheme.faint)
+                                    }
+                                    Text(downloading ? "下载中" : "点击下载")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(WebTheme.faint)
+                                }
+                            )
+                    }
+                    // 1.28：在线车皮角标
+                    if wrap.isOnline {
+                        Text("在线")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(WebTheme.blue.opacity(0.9))
+                            .clipShape(Capsule())
+                            .padding(.leading, 6)
+                            .padding(.top, 6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     if selected {
                         Image(systemName: "checkmark.circle.fill")

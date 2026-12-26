@@ -604,7 +604,9 @@ struct CarVisual3DStage: View {
         let plateTag = plate.on && plate.type != .none ? "\(plate.prov)\(plate.num)\(plate.type.rawValue)" : "off"
         // 1.27.3：改为透明 PNG 快照，换 _p3 让旧白底 JPEG 覆盖安装后立即失效
         // 1.27.5：全幅舞台视口变了，换 _p4 让旧尺寸快照失效重截
-        return "\(modelName)_\(wrap)_\(wheel)_\(caliper)_\(plateTag)_p4"
+        // 1.28：在线车皮版本变化时让旧快照失效
+        let wrapTag = CarWrapCatalogService.cacheTag(for: wrap)
+        return "\(modelName)_\(wrap)\(wrapTag)_\(wheel)_\(caliper)_\(plateTag)_p4"
     }
 
     /// 首页「座舱转场」托管：车模相机由座舱胶囊切换到车外 / 车内（GLB 自带内饰）。

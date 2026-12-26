@@ -63,6 +63,12 @@ final class CarLocal3DAssetHandler: NSObject, WKURLSchemeHandler {
                 if let u = bundle.url(forResource: name, withExtension: ext, subdirectory: sub) { return u }
             }
         }
+        // 2.5) 1.28：在线车皮贴图优先从本地缓存目录读取（由 CarWrapCatalogService 下载）
+        if dir.hasSuffix("textures/wraps") || dir == "Wraps",
+           let cached = CarWrapCatalogService.cachedTextureURL(for: name),
+           FileManager.default.fileExists(atPath: cached.path) {
+            return cached
+        }
         // 3) 车皮贴图复用 App 已有的 Resources/Wraps（10 款卡通皮，避免重复入包）
         if dir.hasSuffix("textures/wraps") || dir == "Wraps" {
             for sub in ["Wraps", nil] {

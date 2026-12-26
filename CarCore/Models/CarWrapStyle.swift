@@ -8,6 +8,7 @@ import UIKit
 public enum CarWrapStyle {
 
     /// 一款车身改色膜。textureName 对应 App Bundle / 云端 textures/wraps/ 下的同名 png。
+    /// 1.28：在线车皮通过 remotePath 指定仓库内贴图路径，由 CarWrapCatalogService 下载缓存。
     public struct Wrap: Equatable, Sendable, Identifiable {
         public let id: String
         public let name: String
@@ -17,11 +18,30 @@ public enum CarWrapStyle {
         public let tintHex: UInt32?
         /// 分组：2=卡通个性（保留兼容字段值，选择页已不再按此分组显示）
         public let group: Int
+        /// 在线车皮贴图在仓库中的相对路径；nil = 内置包内车皮
+        public let remotePath: String?
+        /// 在线车皮版本号（用于刷新缓存 / 快照 key）；内置为空
+        public let version: String
         public init(id: String, name: String, subtitle: String, textureName: String,
-                    tintHex: UInt32? = nil, group: Int = 2) {
+                    tintHex: UInt32? = nil, group: Int = 2,
+                    remotePath: String? = nil, version: String = "") {
             self.id = id; self.name = name; self.subtitle = subtitle
             self.textureName = textureName; self.tintHex = tintHex; self.group = group
+            self.remotePath = remotePath; self.version = version
         }
+        /// 是否云端下发车皮（无需更新安装包）
+        public var isOnline: Bool { remotePath != nil }
+    }
+
+    /// 1.28：在线车皮清单更新通知
+    public static let didChangeOnlineCatalog = Notification.Name("carremote.didChangeOnlineCatalog")
+
+    private static let onlineLock = NSLock()
+    private static var _onlineWraps: [Wrap] = []
+    /// 云端下发的追加车皮（由 CarWrapCatalogService 在主线程更新，读侧线程安全）
+    public static var onlineWraps: [Wrap] {
+        get { onlineLock.lock(); defer { onlineLock.unlock() }; return _onlineWraps }
+        set { onlineLock.lock(); _onlineWraps = newValue; onlineLock.unlock() }
     }
 
     /// 原厂 + 10 款个性潮流涂装（卡通/星空/自然，最初那批大图案贴花）
@@ -40,13 +60,20 @@ public enum CarWrapStyle {
         Wrap(id: "indian_gray", name: "印第安斯灰", subtitle: "冷调金属银灰，细腻高级", textureName: "indian_gray", group: 2),
     ]
 
-    /// 全部涂装（1.22 起仅卡通个性，兼容旧调用）
-    public static let all: [Wrap] = trendy
+    /// 全部涂装 = 内置 12 款 + 云端在线追加款（1.28 起动态合并）
+    public static var all: [Wrap] { trendy + onlineWraps }
 
     public static func wrap(for id: String) -> Wrap? { all.first { $0.id == id } }
 
+    /// 1.28：在线车皮 id 统一以 online_ 开头，冷启动尚未拉到清单时也不把
+    /// 用户已选中的在线车皮打回原厂。
+    public static func isOnlineID(_ id: String) -> Bool { id.hasPrefix("online_") }
+
     /// 1.22：曾选过现已移除的赛道/痛车皮 → 回退原厂，避免本地/云端残留错乱贴图。
-    public static func safeWrapID(_ id: String) -> String { wrap(for: id) == nil ? "factory" : id }
+    /// 1.28：放行在线车皮 id（清单加载前后都不回退）。
+    public static func safeWrapID(_ id: String) -> String {
+        (wrap(for: id) == nil && !isOnlineID(id)) ? "factory" : id
+    }
 
     /// 轮毂配色：tint 为 RGB（线性乘到灰度轮毂贴图）。
     public struct Wheel: Equatable, Sendable, Identifiable {

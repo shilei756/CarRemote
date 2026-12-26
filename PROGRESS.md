@@ -118,3 +118,14 @@
 - 构建 `51867921089` success，产物 `CarRemote-1.27.5-b289-20261226-0009-5f582cb.ipa`（44MB，1.27.5 / build 150）。
 - 已核验 IPA 内 `bundle.min.js` 的 `baseH` 相机距离补偿与透明 PNG 快照、`index.html` 资源版本 `20261225e`。
 - 交付文件：`/workspace/CarRemote-1.27.5-全幅舞台去补丁-b289.ipa`
+
+### 2026-12-26 08:16 · 会话C（1.28.0 在线车皮目录，新增车皮免出包）
+- 诉求：每次加车皮都要重新编译出包太麻烦，希望像云端车模一样在线更新。
+- 方案：复用现有 GitHub + jsDelivr CDN 下发通道（同 AnnouncementService），新增仓库目录 `wraps/`：
+  - `wraps/catalog.json`：在线车皮清单（version + wraps[{id, name, subtitle, path, version}]），id 须以 `online_` 开头；初始上架 1 款示例 `online_galaxy`（复用仓库内 `CarRemote/Resources/Wraps/galaxy.png` 验证全链路）。
+  - 新增 `CarRemote/Services/CarWrapCatalogService.swift`：双源（jsDelivr + raw）并发拉清单取 version 最大者，容错解析、过滤非法 id/path；贴图下载到 `Caches/CarRemoteOnlineWraps/{id}_{version}.png`，带 PNG 魔数校验与并发去重；提供 `image(for:)` / `cachedTextureURL(for:)` / `ensureTexture(for:)` / `cacheTag(for:)`。
+  - `CarWrapStyle.swift`：Wrap 增 `remotePath` / `version` / `isOnline`；新增 `onlineWraps` 与 `didChangeOnlineCatalog`；`all` 动态合并内置 + 在线；`safeWrapID` 放行 `online_` 前缀（冷启动未拉到清单也不打回原厂）。
+  - `CarLocal3DAssetHandler.swift`：`textures/wraps/<id>.png` 请求优先命中在线贴图缓存，云端 three.js 车模无需改资源路径即可显示在线车皮。
+  - `CarWrapView.swift`：动态列表 + 「在线」角标 + 刷新按钮 + 首次点选先下载贴图再保存；`CloudCar3DView.swift`：在线贴图未缓存时下载完成后补一次 `setWrap`；`CarModelStage.swift`：快照 key 带在线车皮版本；`DashboardView.swift`：进主页后台刷新目录。
+- 以后新增车皮步骤：① 把 PNG 放进仓库（如 `wraps/my_wrap.png`）；② 在 `wraps/catalog.json` 的 `wraps` 数组加一条 `{"id":"online_xxx","name":"名称","subtitle":"简介","path":"wraps/my_wrap.png","version":"1"}` 并递增顶层 `version`；③ 若需立刻生效可 purge `https://purge.jsdelivr.net/gh/shilei756/CarRemote@main/wraps/catalog.json`。用户打开 App 即可看到并切换，无需重新安装。
+- App 版本 1.28.0 / build 151。

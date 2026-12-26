@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "wraps": [
+    {
+      "id": "online_galaxy",
+      "name": "星云紫（在线）",
+      "subtitle": "云端下发涂装，无需更新安装包",
+      "path": "CarRemote/Resources/Wraps/galaxy.png",
+      "version": "1"
+    }
+  ]
+}

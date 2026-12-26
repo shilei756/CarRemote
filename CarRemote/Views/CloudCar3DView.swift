@@ -185,6 +185,19 @@ struct CloudCar3DView: UIViewRepresentable {
             let js = "window.__pendingWrap='\(wrapId)';"
                 + "if(window.Car3D&&window.Car3D.ready)window.Car3D.setWrap(window.__pendingWrap);"
             webView.evaluateJavaScript(js, completionHandler: nil)
+            // 1.28：在线车皮贴图可能还没下载到缓存，就绪后补一次 setWrap 刷新 3D 贴图
+            guard let wrap = CarWrapStyle.wrap(for: wrapId), wrap.isOnline,
+                  CarWrapCatalogService.cachedTextureURL(for: wrap.id) == nil else { return }
+            Task { [weak self, weak webView] in
+                let ok = await CarWrapCatalogService.ensureTexture(for: wrap)
+                guard ok, let self, let webView else { return }
+                await MainActor.run {
+                    guard self.lastWrap == wrapId else { return }
+                    webView.evaluateJavaScript(
+                        "if(window.Car3D&&window.Car3D.ready)window.Car3D.setWrap('\(wrapId)');",
+                        completionHandler: nil)
+                }
+            }
         }
 
         /// 1.27：把车牌内容注入页面（页面未就绪时先存全局，onCar3DReady 补发）
