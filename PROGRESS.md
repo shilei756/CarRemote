@@ -207,6 +207,28 @@
   - 刷新加 60 秒节流（首页每次进入都会调），手动刷新按钮走 `force: true`。
 - App 版本 1.28.4 / build 155。
 
+### 2026-12-26 09:45 · 会话C（旧路径贴图同步纯色 + 上架流程定稿）
+- 背景：1.28.3 客户端只扫描 `wraps/catalog.json` + `wraps/catalog2.json` 两个路径，
+  而这两个路径在 CDN 上分别缓存着 v1 / v3 旧清单，raw 源在用户网络下不可达 →
+  用户刷新后仍拿到 11 款旧车皮（贴图带斑块）。
+- 处置：把**旧路径贴图内容也覆盖为纯色版**（`wraps/*.png`、`wraps/tex/*_v1.png`、
+  `online_indian_gray_v2.png`），保证任何一版清单取到的贴图都是干净纯色，
+  CDN 缓存过期后自动无缝切换到新版本清单与内容寻址贴图。
+- 上架流程（定稿，以后照此执行，**不再出包**）：
+  1. `python3 scripts/gen_wraps.py` 生成纯色漆面贴图到 `wraps/tex/online_<名称>_v<n>.png`
+     （改色即把版本号 +1 并换文件名，天然绕过 CDN 旧缓存）；
+  2. 在 `wraps/catalog<N>.json` 写入新清单（`<N>` 取下一个未用编号），
+     `<N>` 对应路径在 CDN 上必然未缓存 → 客户端扫到即最新；
+  3. 同步更新 `wraps/catalog.json`（老路径兜底）与 `wraps/catalog2.json`；
+  4. push 到 GitHub → 用户在「个性车皮」点刷新，1 秒内看到新皮肤。
+- 1.28.4 客户端已支持 `catalog.json` + `catalog2…catalog12.json` 共 13 个候选路径 +
+  4 个 jsDelivr 节点 + raw 并发扫描，取版本最大的一份。
+
+### 2026-12-26 09:47 · 会话C（1.28.4 出包完成）
+- 构建 `51874377368` success，产物 `CarRemote-1.28.4-b295-20261226-0146-739efc1.ipa`（44MB，1.28.4 / build 155）。
+- 已核验二进制含 `wraps/catalog` 路径前缀、四个 jsDelivr 节点域名、`versionTs` 字段。
+- 交付文件：`/workspace/CarRemote-1.28.4-纯色车皮与路径轮换-b295.ipa`
+
 ### 2026-12-26 08:45 · 会话C（1.28.2 出包完成）
 - 构建 `51872285018` success，产物 `CarRemote-1.28.2-b292-20261226-0043-f753fdf.ipa`（44MB，1.28.2 / build 153）。
 - 已核验：内置仅含压暗版 `indian_gray.png`（9 款新车皮走在线，不占包体）、`catalog.json` 不入包；`baseH` 相机补偿、透明 PNG 快照、资源版本 `20261225e` 均保留。
