@@ -44,7 +44,7 @@ public enum CarWrapStyle {
         set { onlineLock.lock(); _onlineWraps = newValue; onlineLock.unlock() }
     }
 
-    /// 原厂 + 10 款个性潮流涂装（卡通/星空/自然，最初那批大图案贴花）
+    /// 原厂 + 10 款个性潮流涂装 + 1.28.1 新增 9 款金属漆（原厂 + 20 款内置）
     public static let trendy: [Wrap] = [
         Wrap(id: "factory", name: "原厂车漆", subtitle: "恢复车辆出厂颜色", textureName: "", group: 2),
         Wrap(id: "purple_cartoon", name: "紫粉卡通", subtitle: "紫色车身+可爱卡通，甜美个性", textureName: "purple_cartoon", group: 2),
@@ -57,10 +57,20 @@ public enum CarWrapStyle {
         Wrap(id: "flame_red", name: "烈焰红", subtitle: "红色车身+火焰纹，张扬炽热", textureName: "flame_red", group: 2),
         Wrap(id: "galaxy2", name: "星空银河", subtitle: "深蓝星云+繁星，夜晚发光", textureName: "galaxy2", group: 2),
         Wrap(id: "circuit2", name: "赛博电路", subtitle: "黑底青绿电路，科技感拉满", textureName: "circuit2", group: 2),
-        Wrap(id: "indian_gray", name: "印第安斯灰", subtitle: "冷调金属银灰，细腻高级", textureName: "indian_gray", group: 2),
+        Wrap(id: "indian_gray", name: "印第安斯灰", subtitle: "冷调石墨金属灰，深邃不泛白", textureName: "indian_gray", group: 2),
+        // 1.28.1：新增 9 款金属漆（scripts/gen_wraps.py 生成，云母闪感质感）
+        Wrap(id: "midnight_purple", name: "午夜紫", subtitle: "深邃紫罗兰金属漆，神秘优雅", textureName: "midnight_purple", group: 2),
+        Wrap(id: "abyss_blue", name: "深海蓝", subtitle: "深海蓝金属漆，沉静高级", textureName: "abyss_blue", group: 2),
+        Wrap(id: "obsidian_black", name: "曜石黑", subtitle: "纯黑金属漆，亮面反光质感", textureName: "obsidian_black", group: 2),
+        Wrap(id: "candy_red", name: "糖果红", subtitle: "糖果红车漆，亮眼出街", textureName: "candy_red", group: 2),
+        Wrap(id: "titanium_gray", name: "钛银灰", subtitle: "冷调钛金属灰，低调奢华", textureName: "titanium_gray", group: 2),
+        Wrap(id: "emerald_green", name: "祖母绿", subtitle: "祖母绿金属漆，复古贵气", textureName: "emerald_green", group: 2),
+        Wrap(id: "sunset_orange", name: "落日橙", subtitle: "落日橙渐变金属漆，热力十足", textureName: "sunset_orange", group: 2),
+        Wrap(id: "rose_gold", name: "玫瑰金", subtitle: "玫瑰金珠光漆，温柔轻奢", textureName: "rose_gold", group: 2),
+        Wrap(id: "teal_frost", name: "极地青", subtitle: "极地青金属漆，清冷通透", textureName: "teal_frost", group: 2),
     ]
 
-    /// 全部涂装 = 内置 12 款 + 云端在线追加款（1.28 起动态合并）
+    /// 全部涂装 = 内置 21 款 + 云端在线追加款（1.28 起动态合并）
     public static var all: [Wrap] { trendy + onlineWraps }
 
     public static func wrap(for id: String) -> Wrap? { all.first { $0.id == id } }

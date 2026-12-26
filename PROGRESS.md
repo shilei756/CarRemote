@@ -134,3 +134,15 @@
 - 构建 `51869641193` success，产物 `CarRemote-1.28.0-b290-20261226-0019-7178a17.ipa`（44MB，1.28.0 / build 151）。
 - 已核验线上 `wraps/catalog.json` 与示例贴图 `galaxy.png` 经 jsDelivr / raw 双源可达；IPA 内 `baseH` 相机补偿、透明 PNG 快照、`20261225e` 资源版本均保留。
 - 交付文件：`/workspace/CarRemote-1.28.0-在线车皮免出包-b290.ipa`
+
+### 2026-12-26 08:40 · 会话C（1.28.1 新增 9 款金属漆车皮 + 印第安斯灰压暗）
+- 诉求：① 开发几个好看的车皮；② 印第安斯灰太白，和白色车没区别。
+- 根因：原 `indian_gray.png` 亮度均值 165–185（≈70% 灰），在浅色车身上与白色几乎无差别。
+- 做法：
+  - 新增 `scripts/gen_wraps.py`：车皮贴图生成器（1024×512，box-project UV 适配 `computeWrapUV`）。基色纵向反射带 + 腰线窄高光 + 低频「云母闪感」噪声；因云端 `setWrap` 把贴图直接当 `material.map`（color=#ffffff），贴图本身必须自带完整质感。
+  - 噪声选型：高频随机颗粒会让 PNG 体积翻倍（177KB → 427KB/张）且手机屏上看不出，故改用 36×36 / 110×110 低频噪声（≈235KB/张，体积与观感平衡）。
+  - `indian_gray.png` 重绘为冷调石墨灰：暗部 `#3A3F47` / 亮部 `#6E757F` / 高光 `#9BA3AE`，均值降到 (89,97,109)，与白色明确区分。
+  - 新增 9 款内置金属漆（贴图同批生成）：午夜紫 `midnight_purple`、深海蓝 `abyss_blue`、曜石黑 `obsidian_black`、糖果红 `candy_red`、钛银灰 `titanium_gray`、祖母绿 `emerald_green`、落日橙 `sunset_orange`、玫瑰金 `rose_gold`、极地青 `teal_frost`。
+  - `CarWrapStyle.trendy` 由 12 款扩到 21 款（`all` = 21 内置 + 在线追加），`CarWrapView` 角标改为动态 `wraps.count`。
+- 以后加车皮两条路：内置款 = 跑 `scripts/gen_wraps.py` + 改 `CarWrapStyle.trendy` + 出包；线上款 = 贴图放 `wraps/` + 改 `wraps/catalog.json`，免出包。
+- App 版本 1.28.1 / build 152。

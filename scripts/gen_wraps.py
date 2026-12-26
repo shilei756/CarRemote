@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""CarRemote 车皮贴图生成器（1024x512，box-project UV）。
+
+背景：
+- 云端 bundle.min.js 的 setWrap() 把贴图直接作为 material.map 使用
+  （material.color 置 #ffffff），所以贴图本身必须好看、颜色准确。
+- computeWrapUV() 用包围盒投影生成 UV：x = 车身长度方向，y = 车身竖直方向。
+  因此只做「各向同性 / 纵向柔和」的渐变与反射带，避免会因方向出错的花纹。
+- 云端贴图纹理 wrapS/wrapT 为 ClampToEdge，不能平铺，所以金属颗粒
+  只能做成低频「云母闪感」；高频随机噪点会让 PNG 体积翻倍且手机屏上看不出。
+
+用法：
+    python3 scripts/gen_wraps.py            # 生成到 CarRemote/Resources/Wraps/
+新增车皮：改下面 make_paint(...) 调用即可；内置款走出包，线上架走 wraps/catalog.json。
+"""
+import os
+import numpy as np
+from PIL import Image
+
+W, H = 1024, 512
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "CarRemote", "Resources", "Wraps")
+
+
+def hexc(s):
+    s = s.lstrip("#")
+    return np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)], dtype="float32")
+
+
+def smooth_noise(h, w, cells, seed):
+    """低频平滑噪声（云母感），entropy 低 → PNG 体积友好。"""
+    rs = np.random.RandomState(seed)
+    small = rs.rand(cells, cells)
+    im = Image.fromarray((small * 255).astype("uint8")).resize((w, h), Image.BICUBIC)
+    return np.asarray(im).astype("float32") / 255.0
+
+
+def make_paint(out_name, c_dark, c_light, c_hi, seed,
+               sheen=0.22, sheen_pos=0.46, sheen_w=0.055,
+               bands=(1.0, 0.55, 0.28), vignette=0.16,
+               m1=16.0, m2=7.0, warm=0.0):
+    """c_dark 暗部 / c_light 亮部 / c_hi 腰线高光。"""
+    rs = np.random.RandomState(seed)
+    x = np.linspace(0.0, 1.0, W, dtype="float32")[None, :]
+    y = np.linspace(0.0, 1.0, H, dtype="float32")[:, None]
+
+    # 沿车身长度方向的环境反射带（多条柔和明暗）
+    acc = np.zeros((H, W), dtype="float32")
+    for k, amp in enumerate(bands):
+        ph = rs.rand() * 2 * np.pi
+        acc += amp * np.cos(2 * np.pi * (k + 1) * x + ph)
+    acc -= acc.min()
+    acc /= (acc.max() - acc.min() + 1e-6)
+    t = np.clip(acc, 0, 1)
+
+    # 竖直方向柔和收边（上下都略暗），贴图边界不会露硬边
+    vy = 1.0 - vignette * ((y - 0.5) * 2.0) ** 2
+    t = np.clip(t * vy, 0, 1)
+
+    cd, cl, ch = hexc(c_dark), hexc(c_light), hexc(c_hi)
+    img = cd[None, None, :] * (1 - t[:, :, None]) + cl[None, None, :] * t[:, :, None]
+
+    # 腰线高光：窄亮带，混入高光色（金属漆的「闪」）
+    if sheen > 0:
+        s = np.exp(-((y - sheen_pos) ** 2) / (2 * sheen_w ** 2)).astype("float32")
+        s = s * (0.55 + 0.45 * np.cos(2 * np.pi * x + rs.rand() * 6.28) ** 2)
+        k = np.clip(sheen * s, 0, 1)[:, :, None]
+        img = img * (1 - k) + ch[None, None, :] * k
+
+    # 云母闪感（低频）
+    n1 = smooth_noise(H, W, 36, seed + 11)
+    n2 = smooth_noise(H, W, 110, seed + 12)
+    img = img + (n1 - 0.5)[:, :, None] * m1 + (n2 - 0.5)[:, :, None] * m2
+
+    # 轻微暖 / 冷偏移，增加金属层次
+    if warm != 0.0:
+        img[:, :, 0] *= (1 + warm)
+        img[:, :, 2] *= (1 - warm)
+
+    img = np.clip(img, 0, 255).astype("uint8")
+    out = os.path.join(OUT, out_name + ".png")
+    Image.fromarray(img, "RGB").save(out, optimize=True)
+    mean = img.reshape(-1, 3).mean(axis=0)
+    print(f"{out_name:<18} {os.path.getsize(out) / 1024:7.1f}KB  "
+          f"mean=({mean[0]:.0f},{mean[1]:.0f},{mean[2]:.0f})")
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+
+    # ---- 印第安斯灰：用户反馈原版太白、与白色车没区别 → 压暗成冷调石墨灰 ----
+    make_paint("indian_gray", "#3A3F47", "#6E757F", "#9BA3AE",
+               seed=41, sheen=0.16, sheen_pos=0.46, sheen_w=0.06,
+               bands=(1.0, 0.5, 0.22), vignette=0.20, m1=12.0, m2=6.0, warm=-0.02)
+
+    # ---- 新增车皮 ----
+    make_paint("midnight_purple", "#241739", "#4E3382", "#9C7CD8",
+               seed=101, sheen=0.26, sheen_pos=0.44, sheen_w=0.05,
+               bands=(1.0, 0.6, 0.3), vignette=0.17, warm=0.01)
+
+    make_paint("abyss_blue", "#0A1D38", "#1E4A80", "#6FA8E0",
+               seed=202, sheen=0.24, sheen_pos=0.47, sheen_w=0.05,
+               bands=(1.0, 0.58, 0.26), vignette=0.17, warm=-0.01)
+
+    make_paint("obsidian_black", "#08090B", "#24272C", "#8C9299",
+               seed=303, sheen=0.30, sheen_pos=0.45, sheen_w=0.045,
+               bands=(1.0, 0.62, 0.3), vignette=0.22, m1=20.0, m2=8.0, warm=-0.02)
+
+    make_paint("candy_red", "#7E1119", "#E0334C", "#FFB3A6",
+               seed=404, sheen=0.28, sheen_pos=0.44, sheen_w=0.05,
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.02)
+
+    make_paint("titanium_gray", "#3C4046", "#7C838D", "#C3CAD3",
+               seed=505, sheen=0.22, sheen_pos=0.47, sheen_w=0.055,
+               bands=(1.0, 0.6, 0.28), vignette=0.18, warm=-0.03)
+
+    make_paint("emerald_green", "#08301F", "#157048", "#69D8A4",
+               seed=606, sheen=0.25, sheen_pos=0.45, sheen_w=0.05,
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.01)
+
+    make_paint("sunset_orange", "#6E2107", "#E86A18", "#FFC077",
+               seed=707, sheen=0.27, sheen_pos=0.44, sheen_w=0.05,
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=0.03)
+
+    make_paint("rose_gold", "#6B3B33", "#CE9182", "#FFDDD0",
+               seed=808, sheen=0.25, sheen_pos=0.46, sheen_w=0.05,
+               bands=(1.0, 0.55, 0.25), vignette=0.17, warm=0.04)
+
+    make_paint("teal_frost", "#0B2E33", "#1D6B6E", "#8FE6DE",
+               seed=909, sheen=0.24, sheen_pos=0.45, sheen_w=0.05,
+               bands=(1.0, 0.56, 0.26), vignette=0.17, warm=-0.02)

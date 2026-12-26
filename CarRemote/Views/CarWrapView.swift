@@ -1,7 +1,7 @@
 import SwiftUI
 import CarCore
 
-// MARK: - 1.22 个性车皮（12 款内置 + 云端在线追加 + 轮毂 + 刹车钳）
+// MARK: - 1.22 个性车皮（21 款内置 + 云端在线追加 + 轮毂 + 刹车钳）
 /// 对标截图：纯色车身 + 车门/引擎盖大图案贴花。本地 RealityKit 与云端 three.js
 /// 共用 CarWrapStyle 定义与同名贴图，切换后两端车模同步更新。
 /// 1.28 起支持在线车皮：清单与贴图由仓库 wraps/catalog.json 下发，新增车皮无需出包。
