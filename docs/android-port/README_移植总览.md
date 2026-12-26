@@ -31,12 +31,13 @@
 2. **贴牌几何**（3D）：在车身保险杠上找牌照座平面。算法用 three.js 实现（深度网格采样），安卓若沿用 WebView + three.js 可直接用 `bundle.min.js`；若用原生引擎，需按 JSON 里的参数复刻（2cm 网格、8 点环形采样、凸出 6mm、倾角 ≤ 0.22）。
 3. **状态同步**：Swift 侧通过 `window.Car3D.setPlate({on,type,prov,num})` 与 `window.Car3D.setPlateTune({F:{...},R:{...}})` 注入；页面未就绪时先存 `window.__pendingPlate`，`onCar3DReady` 时补发。安卓用 `evaluateJavascript` 等价调用即可。
 
-### 三、在线车皮（免出包的关键）
-- 车皮清单放 GitHub 仓库 `wraps/`，客户端拉清单 + 下载贴图，**增删改车皮不用重装 App**。
+### 三、在线车皮（免出包的关键，且**iOS / Android 双端共用同一份**）
+- 车皮清单放 GitHub 仓库 `wraps/`，**iOS 与 Android 拉同一个清单、同一批贴图** —— 一次上架两端同时更新，各自不用发版。
 - **坑点已填平**：jsDelivr 对 `@main` 的缓存最长 12 小时，同路径改内容不生效。做法是每次上架写**下一个编号路径**（`catalog.json` → `catalog2.json` → …），客户端并发扫 13 个候选路径 + 4 个 CDN 节点 + GitHub raw，取版本最大的一份。
 - 贴图内容寻址：`wraps/tex/<id>_v<n>.png`，改色即换文件名，永不命中旧缓存。
 - 客户端拦截 `textures/wraps/<id>.png` 请求，优先返回本地缓存的 `<id>_<version>.png`。
 - 选中态三条规则见协议 JSON（区分「下架」与「清单没拉到」）。
+- 两端一致性的 7 个必须对齐点 + 跨端过滤可选字段 `platforms`，见 `03_在线车皮规格.md` 末尾「双端共用」一节。
 
 ## 建议实施顺序
 1. 车况页布局（先对齐视觉，改动最小、收益最快）

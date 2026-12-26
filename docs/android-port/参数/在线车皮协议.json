@@ -1,7 +1,10 @@
 {
   "_说明": "CarRemote 在线车皮协议（1.28.6 起车皮全部由云端下发，1.28.7 为现行版本）",
-  "_仓库": {"owner": "shilei756", "repo": "CarRemote", "branch": "main"},
-
+  "_仓库": {
+    "owner": "shilei756",
+    "repo": "CarRemote",
+    "branch": "main"
+  },
   "清单格式": {
     "顶层": {
       "version": "整数版本，每次上架递增（旧客户端兼容字段）",
@@ -19,19 +22,42 @@
       "version": 7,
       "versionTs": "20261226150000",
       "wraps": [
-        {"id": "purple_cartoon", "name": "紫粉卡通", "subtitle": "紫色车身+可爱卡通", "path": "wraps/tex/purple_cartoon_v1.png", "version": "1"},
-        {"id": "online_indian_gray", "name": "石墨金属灰", "subtitle": "冷调石墨深灰", "path": "wraps/tex/online_indian_gray_v3.png", "version": "3"}
+        {
+          "id": "purple_cartoon",
+          "name": "紫粉卡通",
+          "subtitle": "紫色车身+可爱卡通",
+          "path": "wraps/tex/purple_cartoon_v1.png",
+          "version": "1"
+        },
+        {
+          "id": "online_indian_gray",
+          "name": "石墨金属灰",
+          "subtitle": "冷调石墨深灰",
+          "path": "wraps/tex/online_indian_gray_v3.png",
+          "version": "3"
+        }
       ]
     }
   },
-
   "上架路径轮换": {
     "_为什么": "jsDelivr 对 @main 分支的缓存 TTL 最长 12 小时，同一路径改了内容也不会立刻生效",
     "_做法": "每次上架写入下一个编号的新路径，该路径 CDN 必然未缓存 → 客户端扫到即最新",
-    "候选路径": ["wraps/catalog.json", "wraps/catalog2.json", "wraps/catalog3.json", "wraps/catalog4.json", "wraps/catalog5.json", "wraps/catalog6.json", "wraps/catalog7.json", "wraps/catalog8.json", "wraps/catalog9.json", "wraps/catalog10.json", "wraps/catalog11.json", "wraps/catalog12.json"],
+    "候选路径": [
+      "wraps/catalog.json",
+      "wraps/catalog2.json",
+      "wraps/catalog3.json",
+      "wraps/catalog4.json",
+      "wraps/catalog5.json",
+      "wraps/catalog6.json",
+      "wraps/catalog7.json",
+      "wraps/catalog8.json",
+      "wraps/catalog9.json",
+      "wraps/catalog10.json",
+      "wraps/catalog11.json",
+      "wraps/catalog12.json"
+    ],
     "贴图命名": "wraps/tex/<id>_v<version>.png（内容寻址：改色 = 换文件名 + 递增 version）"
   },
-
   "镜像源": {
     "jsDelivr节点": [
       "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}",
@@ -42,13 +68,11 @@
     "GitHub原始": "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}",
     "策略": "全部并发拉取，取版本最大的一份；任一节点拿到贴图即算成功"
   },
-
   "版本比较": {
     "sortKey": "versionTs 非空则用 versionTs，否则用 String.format('%020d', version)",
     "说明": "长度固定 20 位，字典序即数值序，可跨节点/跨字段比较",
     "更新判定": "清单内容与上次不同即更新（不只看版本号）"
   },
-
   "缓存": {
     "目录": "Caches/CarRemoteOnlineWraps/（安卓：context.cacheDir 或 filesDir 下的同名目录）",
     "文件名": "<id>_<version>.png",
@@ -57,24 +81,20 @@
     "预下载": "拉清单成功后后台预下载全部在线车皮（上限 24 款，总计约 0.5MB）",
     "离线": "已下载的贴图离线可用；缓存被系统清理后车皮回退原厂"
   },
-
   "3D贴图路径": {
     "约定": "云端 three.js 按 textures/wraps/<id>.png 请求贴图",
     "拦截": "安卓端用 WebViewAssetLoader / shouldInterceptRequest 拦截该路径，优先返回缓存目录里的 <id>_<version>.png，其次返回 assets 里的同名文件"
   },
-
   "选中态规则_safeWrapID": {
     "1_在清单中": "直接使用该 id",
     "2_清单已拉到但不在清单中": "说明车皮被下架 → 回退「factory」原厂",
     "3_清单还没拉到（冷启动断网）": "保留原 id，避免把已选车皮误打回原厂",
     "实现提示": "需要一个「catalogLoaded」布尔标记，区分情况 2 和 3"
   },
-
   "内置车皮": {
     "现状": "仅「原厂」(id=factory, textureName 为空，无贴图)，其余全部走云端",
     "作用": "冷启动 / 断网时的兜底，且不占安装包体积"
   },
-
   "上架操作流程_免出包": [
     "1. 生成/准备贴图 PNG（1024×512，车身展开图，box-project UV）",
     "2. 放进仓库 wraps/tex/<id>_v<n>.png",
@@ -88,5 +108,23 @@
     "x轴": "车身长度方向",
     "y轴": "车身竖直方向（上下对称）",
     "注意": "只做各向同性/纵向柔和的渐变与反射带，不要做会因方向出错的花纹；纯色漆不要叠低频噪声（在车身大面积投影下会变成明显云斑）"
+  },
+  "双端共用_iOS与Android": {
+    "_说明": "车皮只有一份数据源：仓库 wraps/。iOS 与 Android 拉同一清单、同一批贴图，一次上架两端同时更新，各自不用发版。",
+    "一致性必须对齐的7点": [
+      "清单来源：同一仓库/分支/编号路径",
+      "版本比较键：versionTs（定长20位时间戳）优先，否则 %020d 的 version",
+      "更新判定：清单内容与上次不同即更新（不只看版本号）",
+      "贴图命名：内容寻址 <id>_v<n>.png（改色=换文件名+递增version）",
+      "缓存文件名：<id>_<version>.png",
+      "选中态：清单未达→保留原id；已达但不在清单→回退factory",
+      "预下载：拉清单后后台预下载全部在线车皮"
+    ],
+    "可选字段_platforms": {
+      "用途": "端侧过滤（如某款只在安卓上架）",
+      "写法": "条目内加 \"platforms\": [\"android\"]（可选值 ios / android）；不写=两端通用",
+      "兼容性": "两端解析时忽略未知字段，旧版客户端不会因此出错"
+    },
+    "建议": "两端都显示 versionTs 便于核对缓存是否刷新（iOS 当前未显示，属可选增强）"
   }
 }
