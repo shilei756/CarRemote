@@ -1,0 +1,97 @@
+{
+  "version": 4,
+  "versionTs": "20261226093500",
+  "wraps": [
+    {
+      "id": "online_galaxy",
+      "name": "星云紫",
+      "subtitle": "云端下发涂装，无需更新安装包",
+      "path": "wraps/tex/online_galaxy_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_indian_gray",
+      "name": "石墨金属灰",
+      "subtitle": "冷调石墨深灰，纯色漆面不发白",
+      "path": "wraps/tex/online_indian_gray_v3.png",
+      "version": "3"
+    },
+    {
+      "id": "online_liquid_silver",
+      "name": "液态金属银",
+      "subtitle": "水银质感纯色银漆，明暗流动",
+      "path": "wraps/tex/online_liquid_silver_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_toxic_green",
+      "name": "毒液绿",
+      "subtitle": "高饱和荧光毒液绿，街头感拉满",
+      "path": "wraps/tex/online_toxic_green_v1.png",
+      "version": "1"
+    },
+    {
+      "id": "online_midnight_purple",
+      "name": "午夜紫",
+      "subtitle": "深邃紫罗兰纯色漆，神秘优雅",
+      "path": "wraps/tex/online_midnight_purple_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_abyss_blue",
+      "name": "深海蓝",
+      "subtitle": "深海蓝纯色漆，沉静高级",
+      "path": "wraps/tex/online_abyss_blue_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_obsidian_black",
+      "name": "曜石黑",
+      "subtitle": "纯黑亮面漆，质感反光",
+      "path": "wraps/tex/online_obsidian_black_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_candy_red",
+      "name": "糖果红",
+      "subtitle": "糖果红纯色漆，亮眼出街",
+      "path": "wraps/tex/online_candy_red_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_titanium_gray",
+      "name": "钛银灰",
+      "subtitle": "冷调钛金属灰，低调奢华",
+      "path": "wraps/tex/online_titanium_gray_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_emerald_green",
+      "name": "祖母绿",
+      "subtitle": "祖母绿纯色漆，复古贵气",
+      "path": "wraps/tex/online_emerald_green_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_sunset_orange",
+      "name": "落日橙",
+      "subtitle": "落日橙纯色漆，热力十足",
+      "path": "wraps/tex/online_sunset_orange_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_rose_gold",
+      "name": "玫瑰金",
+      "subtitle": "玫瑰金珠光纯色漆，温柔轻奢",
+      "path": "wraps/tex/online_rose_gold_v2.png",
+      "version": "2"
+    },
+    {
+      "id": "online_teal_frost",
+      "name": "极地青",
+      "subtitle": "极地青纯色漆，清冷通透",
+      "path": "wraps/tex/online_teal_frost_v2.png",
+      "version": "2"
+    }
+  ]
+}

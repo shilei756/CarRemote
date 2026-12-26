@@ -107,7 +107,7 @@ struct CarWrapView: View {
 
     private func reloadCatalog() async {
         catalogRefreshing = true
-        let result = await CarWrapCatalogService.refresh()
+        let result = await CarWrapCatalogService.refresh(force: true)
         await MainActor.run {
             wraps = CarWrapStyle.all
             textureRev &+= 1

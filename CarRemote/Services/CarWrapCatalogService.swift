@@ -46,11 +46,16 @@ enum CarWrapCatalogService {
     private static let rawBases: [String] = [
         "https://raw.githubusercontent.com/\(owner)/\(repo)/\(branch)"
     ]
-    /// 清单候选路径：第二个是 1.28.3 新增，CDN 上必然未缓存 → 命中即最新
-    private static let catalogPaths = ["wraps/catalog.json", "wraps/catalog2.json"]
+    /// 清单候选路径：轮换编号，新编号在 CDN 上必然未缓存 → 命中即最新。
+    /// 上架新一批车皮时写入下一个编号（catalog4.json、catalog5.json …），
+    /// 客户端会扫描全部候选并取版本最大的一份，因此**上架永远即时生效、无需出包**。
+    private static let catalogPaths: [String] =
+        ["wraps/catalog.json"] + (2...12).map { "wraps/catalog\($0).json" }
 
     private static let lock = NSLock()
     private static var inFlight: [String: Task<Bool, Never>] = [:]
+    /// 上次发起刷新的时间（用于节流，避免每次进首页都打一轮 CDN）
+    private static var lastRefreshDate: Date? = nil
 
     // MARK: 数据模型
 
@@ -179,8 +184,18 @@ enum CarWrapCatalogService {
 
     /// 拉取线上车皮清单并合并到 CarWrapStyle.onlineWraps。
     /// 多节点 × 多路径并发拉取，取版本号最大的一份，避免任何单一 CDN 缓存卡住更新。
+    /// - Parameter force: 手动刷新时忽略节流，立即重拉。
     @discardableResult
-    static func refresh() async -> RefreshResult {
+    static func refresh(force: Bool = false) async -> RefreshResult {
+        if !force, let last = lastRefreshDate, Date().timeIntervalSince(last) < 60 {
+            // 60 秒内不重复打扰 CDN（首页每次进入都会调用）
+            return RefreshResult(ok: true,
+                                 total: CarWrapStyle.onlineWraps.count,
+                                 added: 0,
+                                 version: UserDefaults.standard.string(forKey: lastKeyDefaultsKey) ?? "")
+        }
+        lastRefreshDate = Date()
+
         let candidates = await fetchAllCatalogs()
         guard let best = candidates.max(by: { a, b in
             if a.sortKey != b.sortKey { return a.sortKey < b.sortKey }
@@ -232,13 +247,15 @@ enum CarWrapCatalogService {
         return RefreshResult(ok: true, total: wraps.count, added: added, version: best.sortKey)
     }
 
-    /// 并发拉取「所有节点 × 所有候选路径」的清单
+    /// 并发拉取「所有节点 × 所有候选路径」的清单。
+    /// 不存在的路径会立刻 404，实际耗时接近「最慢的一个可用源」。
     private static func fetchAllCatalogs() async -> [Catalog] {
         var urls: [URL] = []
         for base in mirrorBases {
             for path in catalogPaths { if let u = mirrorURL(base: base, path: path) { urls.append(u) } }
         }
         for path in catalogPaths { if let u = rawURL(path: path) { urls.append(u) } }
+        guard !urls.isEmpty else { return [] }
 
         return await withTaskGroup(of: Catalog?.self, returning: [Catalog].self) { group in
             for url in urls {
@@ -252,7 +269,7 @@ enum CarWrapCatalogService {
 
     private static func fetchCatalog(from url: URL?) async -> Catalog? {
         guard let url else { return nil }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
