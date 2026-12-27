@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 // =============================================================
 // 控车页滑动掉帧根治（1.13.1）
@@ -20,6 +21,12 @@ import UIKit
 /// 全局滚动状态（控车页一份即可，随视图树注入）
 final class ScrollActivityMonitor: ObservableObject {
     @Published private(set) var isScrolling = false
+    /// 1.28.9：长期存在的 publisher，供车模舞台订阅一次即可（避免 body 每次重算重复订阅）
+    let scrollingPublisher: AnyPublisher<Bool, Never>
+
+    init() {
+        scrollingPublisher = $isScrolling.eraseToAnyPublisher()
+    }
 
     /// 1.28.9：pan.changed 在 120Hz 设备上每秒触发 120 次，@Published 即使同值也会
     /// 发送 objectWillChange，导致订阅者反复被唤醒。只在状态真正翻转时发一次。

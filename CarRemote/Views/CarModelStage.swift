@@ -504,6 +504,23 @@ struct CarModel3DRepresentable: UIViewRepresentable {
 
 // MARK: - 仪表盘车模舞台（3D 为主，可一键切回 2D 图）
 
+/// 1.28.9：把控车页滚动状态桥接成可观察对象，供车模舞台可靠地暂停 / 恢复 WebGL。
+/// @Environment 注入的普通对象不会自动触发 body 重算，必须单独订阅；
+/// 这里用 StateObject 持有，保证订阅只建立一次，不会随每次 body 重算重复订阅。
+final class ScrollPauseModel: ObservableObject {
+    @Published private(set) var paused = false
+    private var cancellable: AnyCancellable?
+
+    func bind(_ monitor: ScrollActivityMonitor?) {
+        cancellable?.cancel()
+        cancellable = nil
+        guard let monitor else { return }
+        cancellable = monitor.scrollingPublisher.sink { [weak self] value in
+            self?.paused = value
+        }
+    }
+}
+
 struct CarVisual3DStage: View {
     let style: CarModelStyle
     /// 真实车况中的门窗状态（逐门逐窗）
@@ -623,7 +640,7 @@ struct CarVisual3DStage: View {
     @Environment(\.scrollMonitor) private var scrollMonitor
     /// 1.28.9：显式订阅滚动状态；@Environment 注入的普通对象不会自动触发 body 重算，
     /// 必须单独订阅，才能在去掉「每帧 geometry preference」后仍可靠暂停 WebGL。
-    @State private var scrollPaused = false
+    @StateObject private var scrollPause = ScrollPauseModel()
     /// 1.15.7：手机实时天气（DashboardView 注入），驱动云端车模天气场景
     @Environment(\.carWeather) private var carWeather
 
@@ -660,7 +677,7 @@ struct CarVisual3DStage: View {
                                 onReady: {
                                     cloud3DReady = true
                                 },
-                                paused: appState.introPlaying || scrollPaused,
+                                paused: appState.introPlaying || scrollPause.paused,
                                 snapshotKey: snapshotCacheKey(modelName: name),
                                 baseHeight: stageBaseHeight
                             )
@@ -844,6 +861,8 @@ struct CarVisual3DStage: View {
         .onAppear {
             syncStatus()
             syncVehicleState()
+            // 1.28.9：建立滚动状态订阅（只订阅一次，滚动开始/结束时各更新一次）
+            scrollPause.bind(scrollMonitor)
             // 视图重建（如切换标签返回）时若仍处于座舱态，重放一次车内视角
             if cockpitManaged && cockpitInterior {
                 model.setViewMode(.interior)
@@ -853,7 +872,7 @@ struct CarVisual3DStage: View {
             }
         }
         // 1.28.9：显式订阅滚动状态（只在开始/结束各触发一次，不随每帧 pan 事件重算）
-        .onReceive(scrollMonitor?.$isScrolling ?? Just(false).eraseToAnyPublisher()) { scrollPaused = $0 }
+        // 订阅在 onAppear 里建立一次，避免每次 body 重算重复订阅 publisher。
         // 1.19.0：车皮/轮毂/刹车钳变更 → 递增计数，强制本地车模重新解析 GLB
         //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
         .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in
