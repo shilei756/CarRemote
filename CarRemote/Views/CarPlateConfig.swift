@@ -83,16 +83,26 @@ struct CarPlateConfig: Codable, Equatable {
         return c
     }
 
+    // 1.28.9：内存缓存，避免车模舞台每帧 body 重算时反复读 UserDefaults + JSONDecoder
+    private static var memConfig: CarPlateConfig?
+    private static var memTune: [String: Tune] = [:]
+
     static func load() -> CarPlateConfig {
-        guard let data = UserDefaults.standard.data(forKey: storeKey),
-              let cfg = try? JSONDecoder().decode(CarPlateConfig.self, from: data) else {
-            return CarPlateConfig()
+        if let memConfig { return memConfig }
+        let cfg: CarPlateConfig
+        if let data = UserDefaults.standard.data(forKey: storeKey),
+           let decoded = try? JSONDecoder().decode(CarPlateConfig.self, from: data) {
+            cfg = decoded.normalized()
+        } else {
+            cfg = CarPlateConfig()
         }
-        return cfg.normalized()
+        memConfig = cfg
+        return cfg
     }
 
     static func save(_ cfg: CarPlateConfig) {
         let clean = cfg.normalized()
+        memConfig = clean
         if let data = try? JSONEncoder().encode(clean) {
             UserDefaults.standard.set(data, forKey: storeKey)
         }
@@ -104,16 +114,24 @@ struct CarPlateConfig: Codable, Equatable {
     }
 
     static func loadTune(modelCode: String) -> Tune {
-        guard let data = UserDefaults.standard.data(forKey: tuneKey(modelCode: modelCode)),
-              let t = try? JSONDecoder().decode(Tune.self, from: data) else {
-            return .default
+        let key = tuneKey(modelCode: modelCode)
+        if let cached = memTune[key] { return cached }
+        let t: Tune
+        if let data = UserDefaults.standard.data(forKey: key),
+           let decoded = try? JSONDecoder().decode(Tune.self, from: data) {
+            t = decoded
+        } else {
+            t = .default
         }
+        memTune[key] = t
         return t
     }
 
     static func saveTune(_ tune: Tune, modelCode: String) {
+        let key = tuneKey(modelCode: modelCode)
+        memTune[key] = tune
         if let data = try? JSONEncoder().encode(tune) {
-            UserDefaults.standard.set(data, forKey: tuneKey(modelCode: modelCode))
+            UserDefaults.standard.set(data, forKey: key)
         }
         NotificationCenter.default.post(name: didChangeTune, object: tune)
     }

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// 车况栏卡片在全局坐标的 frame（顶沿 Y + 左右边界），作为水花/积雪落点
 struct WeatherImpactRectKey: PreferenceKey {
@@ -8,6 +9,12 @@ struct WeatherImpactRectKey: PreferenceKey {
         let v = nextValue()
         if v.width > 0 { value = v }   // 取有效卡片 frame
     }
+}
+
+/// 1.28.9：滚动时车况卡 frame 每帧变化，若走 @State 会每帧重算整个控车页 body。
+/// 改为非 ObservableObject 共享引用，preference 回调只写属性，不触发 SwiftUI 更新。
+final class WeatherImpactStore {
+    var rect: CGRect = .zero
 }
 
 // =============================================================
@@ -20,37 +27,74 @@ struct WeatherImpactRectKey: PreferenceKey {
 
 struct WeatherPrecipitationView: UIViewRepresentable {
     let weather: String
-    /// 车况栏卡片在全局坐标的 frame（水花/积雪落点 + 横向范围）
-    let impactRect: CGRect
+    /// 车况栏卡片在全局坐标的 frame（水花/积雪落点 + 横向范围），非 SwiftUI 状态通道
+    let impactStore: WeatherImpactStore
+    @Environment(\.scrollMonitor) private var scrollMonitor
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> PrecipView {
         let v = PrecipView()
         v.weather = weather
-        v.impactRect = impactRect
-        let link = CADisplayLink(target: v, selector: #selector(PrecipView.tick(_:)))
-        // 1.16.4：限 30fps，雨雪动画无需 60fps，重绘开销减半（动画照常连续播放）
-        if #available(iOS 15.0, *) { link.preferredFramesPerSecond = 30 }
-        link.add(to: .main, forMode: .common)
-        context.coordinator.link = link
+        v.impactStore = impactStore
+        context.coordinator.view = v
+        v.setNeedsDisplay()
+        ensureLink(context: context)
         return v
     }
 
     func updateUIView(_ v: PrecipView, context: Context) {
         v.weather = weather
-        v.impactRect = impactRect
+        v.impactStore = impactStore
+        if isActive {
+            ensureLink(context: context)
+            context.coordinator.link?.isPaused = (scrollMonitor?.isScrolling ?? false)
+        } else {
+            // 晴天：不跑 CADisplayLink、不逐帧全屏清空，彻底零主线程重绘
+            context.coordinator.stop()
+            v.setNeedsDisplay()
+        }
+    }
+
+    private var isActive: Bool { weather == "rain" || weather == "snow" }
+
+    private func ensureLink(context: Context) {
+        guard isActive, let v = context.coordinator.view else { return }
+        let coordinator = context.coordinator
+        guard coordinator.link == nil else { return }
+        let link = CADisplayLink(target: v, selector: #selector(PrecipView.tick(_:)))
+        // 1.16.4：限 30fps，雨雪动画无需 60fps（120Hz 设备上同样不占满主线程）
+        if #available(iOS 15.0, *) { link.preferredFramesPerSecond = 30 }
+        link.isPaused = (scrollMonitor?.isScrolling ?? false)
+        link.add(to: .main, forMode: .common)
+        coordinator.link = link
+        // 滚动期间暂停雨雪重绘，把 120Hz 合成带宽全部让给 ScrollView
+        if let monitor = scrollMonitor {
+            coordinator.cancellable = monitor.$isScrolling.sink { [weak link] scrolling in
+                link?.isPaused = scrolling
+            }
+        }
     }
 
     static func dismantleUIView(_ v: PrecipView, coordinator: Coordinator) {
-        coordinator.link?.invalidate()
+        coordinator.stop()
     }
 
-    final class Coordinator { var link: CADisplayLink? }
+    final class Coordinator {
+        var link: CADisplayLink?
+        var cancellable: AnyCancellable?
+        weak var view: PrecipView?
+        func stop() {
+            link?.invalidate()
+            link = nil
+            cancellable?.cancel()
+            cancellable = nil
+        }
+    }
 
     final class PrecipView: UIView {
         var weather: String = ""
-        var impactRect: CGRect = .zero
+        var impactStore: WeatherImpactStore?
         private var t: TimeInterval = 0
 
         // 1.16.4：预渲染一张白色六角雪花图（一次性），每帧 drawImage 代替逐线绘制
@@ -114,6 +158,7 @@ struct WeatherPrecipitationView: UIViewRepresentable {
             let w = rect.width, h = rect.height
             ctx.clear(rect)
             guard w > 1, h > 1 else { return }
+            let impactRect = impactStore?.rect ?? .zero
 
             if weather == "rain" {
                 drawRain(ctx, w, h)

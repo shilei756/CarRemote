@@ -1002,26 +1002,35 @@ public enum SharedStore {
 
     // MARK: 设置（App Group 为主，Keychain/容器文件镜像兜底——小组件读按钮配置用）
 
+    // 1.28.9：进程内内存缓存（控件台每帧 body 重算不再反复读 UserDefaults + JSONDecoder；
+    // 所有写入都走 saveSettings，Widget 为独立进程仍读 App Group 磁盘）。
+    private static var memSettings: AppSettings?
+
     public static func loadSettings() -> AppSettings {
+        if let memSettings { return memSettings }
         for d in allDefaults {
             if let data = d.data(forKey: Key.settings),
                let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+                memSettings = settings
                 return settings
             }
         }
         if let data = containerFileData(Key.settings),
            let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            memSettings = settings
             return settings
         }
         if let json = KeychainStore.get(Key.settings),
            let data = json.data(using: .utf8),
            let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            memSettings = settings
             return settings
         }
         return .default
     }
 
     public static func saveSettings(_ settings: AppSettings) {
+        memSettings = settings
         guard let data = try? JSONEncoder().encode(settings) else { return }
         allDefaults.forEach { $0.set(data, forKey: Key.settings) }
         writeContainerFile(data, forKey: Key.settings)
@@ -1290,29 +1299,46 @@ public enum SharedStore {
     // MARK: - 1.19.0 个性车皮（车身改色膜 / 轮毂 / 刹车钳）
     /// 车皮 id："factory"=原厂；经典赛道 10 款 + 个性潮流 10 款，共 20 款整车主题涂装。
     /// 存在 CarCore 框架，本地 RealityKit 与云端 three.js 都读同一个值，保证两端一致。
+    // 1.28.9：车皮/轮毂/卡钳内存缓存（避免车模舞台每帧 body 重算时遍历多组 UserDefaults）
+    private static var memCarWrap: String?
+    private static var memWheelStyle: String?
+    private static var memCaliperColor: String?
+
     public static func loadCarWrap() -> String {
-        allDefaults.compactMap({ $0.string(forKey: Key.carWrap) }).first(where: { !$0.isEmpty })
+        if let memCarWrap { return memCarWrap }
+        let v = allDefaults.compactMap({ $0.string(forKey: Key.carWrap) }).first(where: { !$0.isEmpty })
             ?? "factory"
+        memCarWrap = v
+        return v
     }
     public static func saveCarWrap(_ id: String) {
+        memCarWrap = id
         allDefaults.forEach { $0.set(id, forKey: Key.carWrap) }
         NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
     }
     /// 轮毂颜色 id："factory" / "gunmetal" / "glossblack" / "gold" / "silver" / "bronze"
     public static func loadWheelStyle() -> String {
-        allDefaults.compactMap({ $0.string(forKey: Key.wheelStyle) }).first(where: { !$0.isEmpty })
+        if let memWheelStyle { return memWheelStyle }
+        let v = allDefaults.compactMap({ $0.string(forKey: Key.wheelStyle) }).first(where: { !$0.isEmpty })
             ?? "factory"
+        memWheelStyle = v
+        return v
     }
     public static func saveWheelStyle(_ id: String) {
+        memWheelStyle = id
         allDefaults.forEach { $0.set(id, forKey: Key.wheelStyle) }
         NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
     }
     /// 刹车钳颜色（含贴花显示开关）："factory"/"red"/"yellow"/"blue"/"green"/"orange"
     public static func loadCaliperColor() -> String {
-        allDefaults.compactMap({ $0.string(forKey: Key.caliperColor) }).first(where: { !$0.isEmpty })
+        if let memCaliperColor { return memCaliperColor }
+        let v = allDefaults.compactMap({ $0.string(forKey: Key.caliperColor) }).first(where: { !$0.isEmpty })
             ?? "factory"
+        memCaliperColor = v
+        return v
     }
     public static func saveCaliperColor(_ id: String) {
+        memCaliperColor = id
         allDefaults.forEach { $0.set(id, forKey: Key.caliperColor) }
         NotificationCenter.default.post(name: didChangeCarWrap, object: nil)
     }

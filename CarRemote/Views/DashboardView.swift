@@ -2,12 +2,6 @@ import SwiftUI
 import UIKit
 import CarCore
 
-/// 1.24：主页车模舞台的屏幕坐标 frame，供全屏开屏落位对齐
-private struct CarStageRectKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
 /// 「查询车况」即时反馈条的文案与状态
 private struct RefreshFeedback: Equatable {
     enum Kind: String { case loading, success, failure }
@@ -78,7 +72,8 @@ struct DashboardView: View {
     /// 1.16.1：天气效果预览（仅站主入口）。"auto" 用实时天气，否则用手动选的天气。
     @State private var weatherPreview: String = SharedStore.weatherPreview
     /// 1.16.3：车况栏卡片在屏幕坐标的 frame，作为雨-water花/雪堆积落点（含卡片宽度）
-    @State private var weatherImpactRect: CGRect = .zero
+    /// 1.28.9：走共享引用对象，滚动时每帧更新不触发 SwiftUI body 重算。
+    @State private var impactStore = WeatherImpactStore()
     /// 1.18.0：后台行车轨迹采样由 AppState 登录后常驻启动，不再依赖点火信号。
     /// 这样关闭软件也能记录，事后用车联网行程时间窗口裁剪出真实轨迹。
 
@@ -196,13 +191,16 @@ struct DashboardView: View {
                             // 1.16.3：上报车况栏卡片的 frame（屏幕坐标），作为水花/积雪落点，
                             // 并将效果严格限制在卡片宽度内，不再画满整屏。
                             vehicleInfoCard(status: status)
-                                .background(
-                                    GeometryReader { geo in
-                                        Color.clear
-                                            .preference(key: WeatherImpactRectKey.self,
-                                                        value: geo.frame(in: .global))
+                                .background {
+                                    // 1.28.9：只有雨雪才需要落点；晴天完全不挂 GeometryReader
+                                    if effectiveWeather == "rain" || effectiveWeather == "snow" {
+                                        GeometryReader { geo in
+                                            Color.clear
+                                                .preference(key: WeatherImpactRectKey.self,
+                                                            value: geo.frame(in: .global))
+                                        }
                                     }
-                                )
+                                }
                             quickControlsCard
                             moreControlsCard
                             // 位置改为点击才查询（对齐网页版），默认只显示入口卡
@@ -228,12 +226,8 @@ struct DashboardView: View {
             .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeWeatherPreview)) { note in
                 weatherPreview = note.object as? String ?? "auto"
             }
-            // 1.16.3：接收车况栏卡片 frame，驱动水花/积雪落点（滚动时实时跟随）
-            .onPreferenceChange(WeatherImpactRectKey.self) { weatherImpactRect = $0 }
-            // 1.24：同步主页车模舞台位置给全屏开屏落位
-            .onPreferenceChange(CarStageRectKey.self) { rect in
-                if appState.carStageRect != rect { appState.carStageRect = rect }
-            }
+            // 1.16.3：接收车况栏卡片 frame，驱动水花/积雪落点（写入共享对象，不触发 body 重算）
+            .onPreferenceChange(WeatherImpactRectKey.self) { impactStore.rect = $0 }
             // 1.18.0：后台行车轨迹常驻采样由 AppState 登录后统一启动（见 startGpsSampling）
             .refreshable {
                 await appState.refreshStatus()
@@ -272,7 +266,8 @@ struct DashboardView: View {
             // 雨砸车况栏卡片顶沿溅水花、雪在车况栏卡片顶沿堆积（厚度有上限），
             // 效果严格限制在车况栏卡片宽度内。不拦截任何触摸。
             .overlay {
-                WeatherPrecipitationView(weather: effectiveWeather, impactRect: weatherImpactRect)
+                WeatherPrecipitationView(weather: effectiveWeather, impactStore: impactStore)
+                    .scrollMonitor(scrollMonitor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -430,11 +425,7 @@ struct DashboardView: View {
             fullBleed: true,
             stageBaseHeight: 358
         )
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: CarStageRectKey.self, value: geo.frame(in: .global))
-            }
-        )
+        // 1.28.9：开场动画已移除，去掉每帧上报舞台坐标的 GeometryReader（120Hz 滑动掉帧源）
         .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")
     }
 
@@ -521,12 +512,6 @@ struct DashboardView: View {
                     car3DEnabled: true
                 )
                 .frame(width: stageWidth)
-                // 1.24：上报舞台屏幕坐标，供全屏开屏把车精确停到同一位置
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: CarStageRectKey.self, value: geo.frame(in: .global))
-                    }
-                )
                 // 只按车型 GLB 标识：切车型重建，切座舱视角不重建（只切相机）
                 // 1.14.6：附加主题 key，切漫画主题时重建车模以应用卡通材质
                 .id("car-stage-\(style.rawValue)-\(activeGLB)-\(appState.mythTheme?.rawValue ?? "base")")

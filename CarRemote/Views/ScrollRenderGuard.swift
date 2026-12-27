@@ -19,7 +19,14 @@ import UIKit
 
 /// 全局滚动状态（控车页一份即可，随视图树注入）
 final class ScrollActivityMonitor: ObservableObject {
-    @Published var isScrolling = false
+    @Published private(set) var isScrolling = false
+
+    /// 1.28.9：pan.changed 在 120Hz 设备上每秒触发 120 次，@Published 即使同值也会
+    /// 发送 objectWillChange，导致订阅者反复被唤醒。只在状态真正翻转时发一次。
+    func setScrolling(_ value: Bool) {
+        guard isScrolling != value else { return }
+        isScrolling = value
+    }
 }
 
 /// 可选环境注入：未注入时为 nil，避免其他页面（车库/CAKOCHE）因缺对象崩溃
@@ -105,17 +112,25 @@ struct ScrollActivityProbe: UIViewRepresentable {
         @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
             switch gesture.state {
             case .began, .changed:
-                monitor?.isScrolling = true
+                monitor?.setScrolling(true)
             case .ended, .cancelled, .failed:
-                // 手指抬起后仍有惯性滚动；延迟到 scrollView 真正停下再恢复，
-                // 避免惯性阶段提前恢复渲染又掉帧。
-                monitor?.isScrolling = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                    guard let self, let s = self.scroll, !s.isDragging, !s.isDecelerating else { return }
-                    self.monitor?.isScrolling = false
-                }
+                // 手指抬起后仍有惯性滚动；持续检查直到 scrollView 真正停下再恢复，
+                // 避免惯性阶段提前恢复渲染掉帧，也避免旧版只查一次导致永久暂停。
+                monitor?.setScrolling(true)
+                waitForScrollEnd(attempt: 0)
             default:
                 break
+            }
+        }
+
+        private func waitForScrollEnd(attempt: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                guard let self, let s = self.scroll else { return }
+                if s.isDragging || s.isDecelerating {
+                    if attempt < 120 { self.waitForScrollEnd(attempt: attempt + 1) }
+                } else {
+                    self.monitor?.setScrolling(false)
+                }
             }
         }
 

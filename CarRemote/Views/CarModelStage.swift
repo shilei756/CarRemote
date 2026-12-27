@@ -621,6 +621,9 @@ struct CarVisual3DStage: View {
 
     /// 1.13.1：控车页滚动状态（自定义 EnvironmentKey，未注入时为 nil，不会崩）
     @Environment(\.scrollMonitor) private var scrollMonitor
+    /// 1.28.9：显式订阅滚动状态；@Environment 注入的普通对象不会自动触发 body 重算，
+    /// 必须单独订阅，才能在去掉「每帧 geometry preference」后仍可靠暂停 WebGL。
+    @State private var scrollPaused = false
     /// 1.15.7：手机实时天气（DashboardView 注入），驱动云端车模天气场景
     @Environment(\.carWeather) private var carWeather
 
@@ -657,7 +660,7 @@ struct CarVisual3DStage: View {
                                 onReady: {
                                     cloud3DReady = true
                                 },
-                                paused: appState.introPlaying || (scrollMonitor?.isScrolling ?? false),
+                                paused: appState.introPlaying || scrollPaused,
                                 snapshotKey: snapshotCacheKey(modelName: name),
                                 baseHeight: stageBaseHeight
                             )
@@ -849,6 +852,8 @@ struct CarVisual3DStage: View {
                 model.setViewMode(.interior)
             }
         }
+        // 1.28.9：显式订阅滚动状态（只在开始/结束各触发一次，不随每帧 pan 事件重算）
+        .onReceive(scrollMonitor?.$isScrolling) { scrollPaused = $0 }
         // 1.19.0：车皮/轮毂/刹车钳变更 → 递增计数，强制本地车模重新解析 GLB
         //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
         .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in

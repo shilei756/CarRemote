@@ -325,3 +325,35 @@
   - 在线清单 `wraps/catalog7.json`：version 8 / 20 款（新编号路径免 CDN 缓存，客户端刷新即生效）。
   - App 版本 1.28.8 / build 159（仅因 UV 引擎改动需要出包，车皮本身在线下发）。
 - 下一步：出包交付 + 同步云端静态站点。
+- 补记：1.28.8 构建 `52025795322` 已按用户「不用出包」要求取消（Archive 阶段中止，无 IPA 产物）；
+  云端 5 款车皮与无缝 UV 已在线生效，App 基线仍是 1.28.7。
+
+### 2026-12-27 13:20 · 会话A（1.28.9 控车页 120Hz 滑动掉帧根治）
+- 用户反馈：设备 120Hz，其他页面都是 120 帧，只有控车页滑动卡到不到 60 帧。
+- 根因（叠加，全部只在控车页存在）：
+  1. 滚动时两处 `GeometryReader.preference` 每帧上报全局坐标（`WeatherImpactRectKey` →
+     `@State weatherImpactRect`、`CarStageRectKey` → `appState.carStageRect` @Published），
+     在 120Hz 屏上每秒触发 120~240 次整个 DashboardView body 重算；其中开场动画已取消，
+     `CarStageRectKey` 更是纯废开销。
+  2. 每次 body 重算都会反复 `SharedStore.loadSettings()`（多组 UserDefaults + JSONDecoder）、
+     `loadCarWrap()`、`CarPlateConfig.load()`、`loadTune()`，`CloudCar3DView.updateUIView`
+     还会每帧遍历 superview 链重装滑动框。
+  3. `WeatherPrecipitationView` 晴天也跑 30fps CADisplayLink，每帧 `ctx.clear(rect)` 全屏清空；
+     雨雪时全屏 CG 重绘且滚动期间不暂停。
+  4. `ScrollActivityMonitor` 是 `@Published`，pan.changed 每帧写同值仍发 objectWillChange；
+     且 `CarVisual3DStage` 只用 `@Environment` 拿对象引用、不订阅，滚动暂停 WebGL 实际
+     依赖上面每帧重算才「误打误撞」生效；惯性滚动结束只查一次，可能永久暂停。
+- 改动（零视觉/布局变化，不改高清渲染与车皮）：
+  - `DashboardView`：删除 `CarStageRectKey` 与两处 GeometryReader 上报；车况卡落点只在
+    雨雪天上报并写入非 ObservableObject 的 `WeatherImpactStore`，不触发 SwiftUI 更新；
+    overlay 显式注入 scrollMonitor。
+  - `WeatherPrecipitationView`：新增 `WeatherImpactStore`；晴天不启动 CADisplayLink、
+    零逐帧重绘；雨雪滚动期间 `link.isPaused = true`，停手恢复。
+  - `ScrollRenderGuard`：`ScrollActivityMonitor.setScrolling` 去重后才发通知；
+    惯性滚动改为持续轮询直到真正停下（最多 ~14s），杜绝永久暂停。
+  - `CarModelStage`：`CarVisual3DStage` 显式 `.onReceive(scrollMonitor?.$isScrolling)`
+    驱动 `scrollPaused`，滚动暂停链路不再依赖全页重算。
+  - `SharedStore` / `CarPlateConfig`：settings / 车皮 / 轮毂 / 卡钳 / 车牌 / 微调加进程内
+    内存缓存，所有写入入口同步更新（Widget 为独立进程仍读 App Group 磁盘）。
+  - App 版本 1.28.9 / build 160。
+- 下一步：出包交付，真机验证控车页 120Hz 滑动帧率。
