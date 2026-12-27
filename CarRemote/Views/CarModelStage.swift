@@ -853,7 +853,7 @@ struct CarVisual3DStage: View {
             }
         }
         // 1.28.9：显式订阅滚动状态（只在开始/结束各触发一次，不随每帧 pan 事件重算）
-        .onReceive(scrollMonitor?.$isScrolling) { scrollPaused = $0 }
+        .onReceive(scrollMonitor?.$isScrolling ?? Just(false).eraseToAnyPublisher()) { scrollPaused = $0 }
         // 1.19.0：车皮/轮毂/刹车钳变更 → 递增计数，强制本地车模重新解析 GLB
         //（云端车模由 CloudCar3DView 的 updateUIView 检测 carWrap 变化走 setWrap 实时切换）。
         .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeCarWrap)) { _ in
