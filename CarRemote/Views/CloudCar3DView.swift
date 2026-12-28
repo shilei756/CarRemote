@@ -373,9 +373,10 @@ struct CloudCar3DView: UIViewRepresentable {
         if webView.url?.absoluteString != desired {
             load(webView)
         }
-        // 车况变化时注入
+        // 车况真正变化时才注入：避免 updateUIView 每次被调用都做跨进程 evaluateJavaScript
         let state = carState
-        if !state.isEmpty {
+        if !state.isEmpty,
+           !(state as NSDictionary).isEqual(to: context.coordinator.lastState as NSDictionary) {
             context.coordinator.sync(state)
         }
         // 1.15.7：天气变化时实时切换场景（不重载车模页面）

@@ -21,12 +21,9 @@ import Combine
 /// 全局滚动状态（控车页一份即可，随视图树注入）
 final class ScrollActivityMonitor: ObservableObject {
     @Published private(set) var isScrolling = false
-    /// 1.28.9：长期存在的 publisher，供车模舞台订阅一次即可（避免 body 每次重算重复订阅）
-    let scrollingPublisher: AnyPublisher<Bool, Never>
-
-    init() {
-        scrollingPublisher = $isScrolling.eraseToAnyPublisher()
-    }
+    /// 1.28.9：供车模舞台订阅一次即可（避免 body 每次重算重复订阅）
+    /// 计算属性：不在 init 中访问 $isScrolling，规避 Swift 存储属性初始化顺序报错
+    var scrollingPublisher: AnyPublisher<Bool, Never> { $isScrolling.eraseToAnyPublisher() }
 
     /// 1.28.9：pan.changed 在 120Hz 设备上每秒触发 120 次，@Published 即使同值也会
     /// 发送 objectWillChange，导致订阅者反复被唤醒。只在状态真正翻转时发一次。
@@ -119,6 +116,8 @@ struct ScrollActivityProbe: UIViewRepresentable {
         @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
             switch gesture.state {
             case .began, .changed:
+                // 120Hz 下 pan.changed 每秒 120 次；已进入滚动态就直接返回，避免重复入栈
+                if monitor?.isScrolling == true { return }
                 monitor?.setScrolling(true)
             case .ended, .cancelled, .failed:
                 // 手指抬起后仍有惯性滚动；持续检查直到 scrollView 真正停下再恢复，

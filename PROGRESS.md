@@ -357,3 +357,18 @@
     内存缓存，所有写入入口同步更新（Widget 为独立进程仍读 App Group 磁盘）。
   - App 版本 1.28.9 / build 160。
 - 下一步：出包交付，真机验证控车页 120Hz 滑动帧率。
+
+### 2026-12-28 09:55 · 会话B（1.28.9 编译修复 + 120Hz 滑动补强）
+- 背景：会话A 的 1.28.9 三次云端构建均在 Archive 编译失败，无 IPA 产物：
+  - `CarModelStage.swift:856` 可选 publisher 类型冲突（已由 1b6e8a8 / 197cd2f 修复）；
+  - `ScrollRenderGuard.swift:28` `ScrollActivityMonitor.init` 中在存储属性初始化完成前
+    访问 `$isScrolling`，触发 `'self' used before all stored properties are initialized`。
+- 本轮修复与补强：
+  - `ScrollRenderGuard`：`scrollingPublisher` 改为计算属性，彻底规避初始化顺序编译错误；
+    `panChanged(.changed)` 在已滚动态直接早退，减少 120Hz 下每秒 120 次无效调用。
+  - `CloudCar3DView.updateUIView`：`sync(state)` 增加 lastState 相等性判断，
+    避免任何 body 重算都跨进程 evaluateJavaScript。
+  - `bundle.min.js`：`setPaused(true)` 真正 `cancelAnimationFrame` 停掉 rAF 循环，
+    恢复时重启并补一帧；滚动期间 WebKit 进程零唤醒，合成带宽全部让给 ScrollView。
+  - App 版本 1.28.9 / build 161。
+- 下一步：云端构建通过并交付 IPA，真机验证控车页 120Hz 滑动帧率。
