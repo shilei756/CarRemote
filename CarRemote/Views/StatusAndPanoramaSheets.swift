@@ -175,22 +175,21 @@ struct VehicleStatusPage: View {
     private func powerGroup(status: CarStatus) -> some View {
         StatusGroup(title: "动力系统", symbol: "engine.combustion", tint: WebTheme.amber) {
             StatusPairGrid(items: [
-                .init("发动机", status.engineRunning ? "运行中" : "熄火",
-                      status.engineRunning ? WebTheme.green : WebTheme.txt),
+                .init("发动机", status.engineRunning ? "运行中" : "熄火", WebTheme.txt),
                 .init("发动机水温", Self.fmt(status.raw, ["engineWaterTemp", "coolantTemperature", "waterTemp", "engineCoolantTemp"], "℃", 1)),
-                .init("冷却液状态", Self.stateText(status.raw, ["engineCoolantStatus", "coolantStatus"])),
-                .init("机油压力", Self.stateText(status.raw, ["lowOilPressureFlag", "oilPressureStatus", "engineOilPressure"])),
-                .init("变速箱", Self.stateText(status.raw, ["transmissionSystemStatus", "gearboxStatus"])),
-                .init("ABS", Self.stateText(status.raw, ["absStatus"])),
-                .init("稳定控制", Self.stateText(status.raw, ["vehicleStabilityControlSystemStatus", "stabilityControlStatus"])),
-                .init("安全气囊", Self.stateText(status.raw, ["airbagSystemStatus", "airbagStatus"])),
-                .init("发动机系统", Self.stateText(status.raw, ["engineSystemStatus"])),
-                .init("驱动电机", Self.stateText(status.raw, ["motorSystemStatus", "driveMotorStatus", "motorStatus"])),
-                .init("动力电池", Self.stateText(status.raw, ["powerBatteryStatus", "batterySystemStatus"])),
-                .init("充电系统", Self.stateText(status.raw, ["chargeSystemStatus", "chargingSystemStatus"])),
-                .init("无钥匙系统", Self.stateText(status.raw, ["keylessEntryStartSystemStatus", "keylessSystemStatus"])),
-                .init("转向助力", Self.stateText(status.raw, ["assistantSteeringStatus", "steeringAssistStatus"])),
-                .init("燃油压力", Self.stateText(status.raw, ["fulePressureLowFlag", "fuelPressureStatus", "fuelPressure"])),
+                Self.statePair("冷却液状态", status.raw, ["engineCoolantStatus", "coolantStatus"]),
+                Self.statePair("机油压力", status.raw, ["lowOilPressureFlag", "oilPressureStatus", "engineOilPressure"]),
+                Self.statePair("变速箱", status.raw, ["transmissionSystemStatus", "gearboxStatus"]),
+                Self.statePair("ABS", status.raw, ["absStatus"]),
+                Self.statePair("稳定控制", status.raw, ["vehicleStabilityControlSystemStatus", "stabilityControlStatus"]),
+                Self.statePair("安全气囊", status.raw, ["airbagSystemStatus", "airbagStatus"]),
+                Self.statePair("发动机系统", status.raw, ["engineSystemStatus"]),
+                Self.statePair("驱动电机", status.raw, ["motorSystemStatus", "driveMotorStatus", "motorStatus"]),
+                Self.statePair("动力电池", status.raw, ["powerBatteryStatus", "batterySystemStatus"]),
+                Self.statePair("充电系统", status.raw, ["chargeSystemStatus", "chargingSystemStatus"]),
+                Self.statePair("无钥匙系统", status.raw, ["keylessEntryStartSystemStatus", "keylessSystemStatus"]),
+                Self.statePair("转向助力", status.raw, ["assistantSteeringStatus", "steeringAssistStatus"]),
+                Self.statePair("燃油压力", status.raw, ["fulePressureLowFlag", "fuelPressureStatus", "fuelPressure"]),
             ])
         }
     }
@@ -198,17 +197,17 @@ struct VehicleStatusPage: View {
     private func doorsGroup(status: CarStatus) -> some View {
         StatusGroup(title: "门窗", symbol: "door.left.hand.open", tint: WebTheme.blue) {
             StatusPairGrid(items: [
-                .init("左前门", Self.openCloseText(Self.val(status.raw, ["leftFrontDoorStatus"]))),
-                .init("右前门", Self.openCloseText(Self.val(status.raw, ["rightFrontDoorStatus"]))),
-                .init("左后门", Self.openCloseText(Self.val(status.raw, ["leftRearDoorStatus"]))),
-                .init("右后门", Self.openCloseText(Self.val(status.raw, ["rightRearDoorStatus"]))),
-                .init("左前车窗", Self.closeText(Self.val(status.raw, ["diverWindow", "driverWindow", "leftFrontDoorrWindow", "leftFrontDoorWindow"]))),
-                .init("右前车窗", Self.closeText(Self.val(status.raw, ["passengerWindow"]))),
-                .init("左后车窗", Self.closeText(Self.val(status.raw, ["leftRearWindow"]))),
-                .init("右后车窗", Self.closeText(Self.val(status.raw, ["rightRearWindow"]))),
-                .init("天窗", Self.closeText(Self.val(status.raw, ["sunroof", "skyWindow", "dormer"]))),
-                .init("后备箱", Self.closeText(Self.val(status.raw, ["trunk"]))),
-                .init("前机盖", Self.closeText(Self.val(status.raw, ["hood"]))),
+                Self.openClosePair("左前门", Self.val(status.raw, ["leftFrontDoorStatus"])),
+                Self.openClosePair("右前门", Self.val(status.raw, ["rightFrontDoorStatus"])),
+                Self.openClosePair("左后门", Self.val(status.raw, ["leftRearDoorStatus"])),
+                Self.openClosePair("右后门", Self.val(status.raw, ["rightRearDoorStatus"])),
+                Self.openClosePair("左前车窗", Self.val(status.raw, ["diverWindow", "driverWindow", "leftFrontDoorrWindow", "leftFrontDoorWindow"])),
+                Self.openClosePair("右前车窗", Self.val(status.raw, ["passengerWindow"])),
+                Self.openClosePair("左后车窗", Self.val(status.raw, ["leftRearWindow"])),
+                Self.openClosePair("右后车窗", Self.val(status.raw, ["rightRearWindow"])),
+                Self.openClosePair("天窗", Self.val(status.raw, ["sunroof", "skyWindow", "dormer"])),
+                Self.openClosePair("后备箱", Self.val(status.raw, ["trunk"])),
+                Self.openClosePair("前机盖", Self.val(status.raw, ["hood"])),
             ])
         }
     }
@@ -305,6 +304,18 @@ struct VehicleStatusPage: View {
         guard let v = val(dict, keys) else { return "--" }
         let num = String(format: "%.\(digits)f", v)
         return num + unit
+    }
+
+    /// 系统状态：0=正常（黑字），非0=异常（红字）；缺字段 "--" 用默认色
+    private static func statePair(_ label: String, _ dict: [String: Any], _ keys: [String]) -> StatusPair {
+        guard let v = val(dict, keys) else { return .init(label, "--") }
+        return .init(label, v == 0 ? "正常" : "异常", v == 0 ? WebTheme.txt : WebTheme.red)
+    }
+
+    /// 门窗开闭：1=开启（红字），0=关闭（黑字）；缺字段 "--" 用默认色
+    private static func openClosePair(_ label: String, _ v: Double?) -> StatusPair {
+        guard let v else { return .init(label, "--") }
+        return .init(label, v == 1 ? "开启" : "关闭", v == 1 ? WebTheme.red : WebTheme.txt)
     }
 
     /// 系统状态：0=正常，非0=异常（对齐网页 setText：`=== 0 ? '正常' : '异常'`）

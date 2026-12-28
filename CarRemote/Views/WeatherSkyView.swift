@@ -39,19 +39,44 @@ struct WeatherSkyView: UIViewRepresentable {
         }
         private var animLayers: [CALayer] = []
         private var lastSize: CGSize = .zero
+        /// 1.28.10：18:00–06:00 夜间模式，每分钟检查是否跨过昼夜边界
+        private var nightCheckTimer: Timer?
+        private var lastNight = false
+
+        /// 18:00–06:00 为夜，其余为昼
+        private static var currentIsNight: Bool {
+            let hour = Calendar.current.component(.hour, from: Date())
+            return hour >= 18 || hour < 6
+        }
+        private var isNight: Bool { Self.currentIsNight }
+
+        private func setupNightCheck() {
+            lastNight = Self.currentIsNight
+            nightCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let night = Self.currentIsNight
+                guard night != self.lastNight else { return }
+                self.lastNight = night
+                self.rebuild()
+            }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             isOpaque = false
             backgroundColor = .clear
             isUserInteractionEnabled = false
+            setupNightCheck()
         }
         required init?(coder: NSCoder) {
             super.init(coder: coder)
             isOpaque = false
             backgroundColor = .clear
             isUserInteractionEnabled = false
+            setupNightCheck()
         }
+
+        deinit { nightCheckTimer?.invalidate() }
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -95,6 +120,62 @@ struct WeatherSkyView: UIViewRepresentable {
                 ctx.drawRadialGradient(g, startCenter: CGPoint(x: x, y: y), startRadius: 0,
                                        endCenter: CGPoint(x: x, y: y), endRadius: r, options: [])
             }
+        }
+
+        // MARK: 夜空底：深蓝渐变，仅 18:00–06:00 叠加（白天完全透明）
+        private func nightSkyImage(_ size: CGSize) -> UIImage {
+            bake(size) { ctx in
+                let comps: [CGFloat] = [0.04, 0.07, 0.16, 0.62,
+                                        0.07, 0.11, 0.24, 0.38,
+                                        0.10, 0.15, 0.29, 0.0]
+                if let g = CGGradient(colorSpace: CGColorSpaceCreateDeviceRGB(),
+                                      colorComponents: comps, locations: [0, 0.55, 1], count: 3) {
+                    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0),
+                                           end: CGPoint(x: 0, y: size.height), options: [])
+                }
+            }
+        }
+
+        // MARK: 月亮：银白月盘 + 浅环形山 + 柔光晕（烘焙成一张图）
+        private func moonImage() -> UIImage {
+            let side: CGFloat = 220
+            let cx = side / 2, cy = side / 2
+            return bake(CGSize(width: side, height: side)) { ctx in
+                radialFill(ctx, cx, cy, 84, UIColor(red: 0.78, green: 0.86, blue: 1.0, alpha: 0.30))
+                let r: CGFloat = 26
+                ctx.setFillColor(UIColor(red: 0.98, green: 0.98, blue: 0.92, alpha: 1).cgColor)
+                ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+                let craters: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                    (-8, -6, 6, 0.10), (9, -3, 5, 0.09), (2, 9, 7, 0.08), (-5, 8, 3.5, 0.10)
+                ]
+                for c in craters {
+                    ctx.setFillColor(UIColor(red: 0.62, green: 0.68, blue: 0.78, alpha: c.3).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: cx + c.0 - c.2, y: cy + c.1 - c.2,
+                                               width: c.2 * 2, height: c.2 * 2))
+                }
+            }
+        }
+
+        // MARK: 星空：一次性烘焙 28 颗星，仅 GPU 透明度呼吸，零逐帧重绘
+        private func addStars(w: CGFloat, h: CGFloat) {
+            let img = bake(CGSize(width: w, height: h)) { ctx in
+                for i in 0..<28 {
+                    let x = self.rnd(i + 101) * w
+                    let y = self.rnd(i + 201) * (h * 0.85) + 8
+                    let r: CGFloat = 0.9 + self.rnd(i + 301) * 1.3
+                    let a: CGFloat = 0.35 + self.rnd(i + 401) * 0.6
+                    ctx.setFillColor(UIColor(red: 1, green: 1, blue: 0.96, alpha: a).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                }
+            }
+            let l = addImage(img, frame: CGRect(x: 0, y: 0, width: w, height: h))
+            let twinkle = CABasicAnimation(keyPath: "opacity")
+            twinkle.fromValue = 0.65
+            twinkle.toValue = 1.0
+            twinkle.duration = 3.2
+            twinkle.autoreverses = true
+            twinkle.repeatCount = .infinity
+            l.add(twinkle, forKey: "twinkle")
         }
 
         // MARK: 太阳：核心 + 多层辉光 + 12 道光芒 + 镜头光带（烘焙成一张图）
@@ -251,23 +332,40 @@ struct WeatherSkyView: UIViewRepresentable {
             let w = bounds.width, h = bounds.height
             guard w > 1, h > 1 else { return }
 
+            let night = isNight
+            if night {
+                // 夜间（18:00–06:00）：深蓝夜空 + 星星 + 月亮，白天完全不叠
+                addImage(nightSkyImage(CGSize(width: w, height: h)),
+                         frame: CGRect(x: 0, y: 0, width: w, height: h))
+                addStars(w: w, h: h)
+                let moon = moonImage()
+                let mside = moon.size.width
+                let ml = addImage(moon, frame: CGRect(x: w - mside / 2 - 52, y: 62 - mside / 2,
+                                                      width: mside, height: mside))
+                addSpin(ml, duration: 240)
+            }
+
             switch weather {
             case "clear":
-                // 晴天：只要太阳，缓慢自转
-                let img = sunImage(dim: false)
-                let side = img.size.width   // img.size 已是 point 尺寸
-                let l = addImage(img, frame: CGRect(x: w - side / 2 - 52, y: 62 - side / 2,
-                                                    width: side, height: side))
-                addSpin(l, duration: 90)
+                // 白天晴天：只要太阳，缓慢自转；夜间已画月亮，不画太阳
+                if !night {
+                    let img = sunImage(dim: false)
+                    let side = img.size.width   // img.size 已是 point 尺寸
+                    let l = addImage(img, frame: CGRect(x: w - side / 2 - 52, y: 62 - side / 2,
+                                                        width: side, height: side))
+                    addSpin(l, duration: 90)
+                }
 
             case "cloudy":
-                let simg = sunImage(dim: true)
-                let sside = simg.size.width   // point 尺寸
-                addImage(simg, frame: CGRect(x: w - sside / 2 - 52, y: 62 - sside / 2,
-                                             width: sside, height: sside))
+                if !night {
+                    let simg = sunImage(dim: true)
+                    let sside = simg.size.width   // point 尺寸
+                    addImage(simg, frame: CGRect(x: w - sside / 2 - 52, y: 62 - sside / 2,
+                                                 width: sside, height: sside))
+                }
                 for i in 0..<5 {
                     let s: CGFloat = 0.72 + rnd(i + 51) * 0.62
-                    let img = cloudImage(dark: false, scale: s)
+                    let img = cloudImage(dark: night, scale: s)
                     let side = img.size.width   // img.size 已是 point 尺寸
                     let baseX = rnd(i + 11) * (w * 0.9) - 10
                     let cy = 58 + CGFloat(i % 2) * 20 + rnd(i + 31) * 12
