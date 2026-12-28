@@ -1,0 +1,75 @@
+{
+  "version": "1.29.0",
+  "source": "iOS CarRemote 5c505ab / CarRemote/Views/StatusAndPanoramaSheets.swift",
+  "colors": {
+    "defaultText": {
+      "light": "#1E293B",
+      "dark": "#E7EAEF",
+      "customTheme": "myth.txtHex",
+      "note": "默认字色（俗称黑字），随主题自适应，不要硬编码纯黑"
+    },
+    "abnormalRed": {
+      "default": "#EF4444",
+      "customTheme": "myth.goldHex"
+    }
+  },
+  "valueParsing": {
+    "candidateOrder": ["Number(Double/Int)", "Bool(1/0)", "String->Double"],
+    "missing": "--",
+    "missingColor": "defaultText"
+  },
+  "rules": {
+    "systemStatus": {
+      "group": "动力系统",
+      "normalValue": 0,
+      "normalText": "正常",
+      "normalColor": "defaultText",
+      "abnormalText": "异常",
+      "abnormalColor": "abnormalRed",
+      "keys": {
+        "冷却液状态": ["engineCoolantStatus", "coolantStatus"],
+        "机油压力": ["lowOilPressureFlag", "oilPressureStatus", "engineOilPressure"],
+        "变速箱": ["transmissionSystemStatus", "gearboxStatus"],
+        "ABS": ["absStatus"],
+        "稳定控制": ["vehicleStabilityControlSystemStatus", "stabilityControlStatus"],
+        "安全气囊": ["airbagSystemStatus", "airbagStatus"],
+        "发动机系统": ["engineSystemStatus"],
+        "驱动电机": ["motorSystemStatus", "driveMotorStatus", "motorStatus"],
+        "动力电池": ["powerBatteryStatus", "batterySystemStatus"],
+        "充电系统": ["chargeSystemStatus", "chargingSystemStatus"],
+        "无钥匙系统": ["keylessEntryStartSystemStatus", "keylessSystemStatus"],
+        "转向助力": ["assistantSteeringStatus", "steeringAssistStatus"],
+        "燃油压力": ["fulePressureLowFlag", "fuelPressureStatus", "fuelPressure"]
+      }
+    },
+    "doorWindow": {
+      "group": "门窗",
+      "openValue": 1,
+      "openText": "开启",
+      "openColor": "abnormalRed",
+      "closedText": "关闭",
+      "closedColor": "defaultText",
+      "keys": {
+        "左前门": ["leftFrontDoorStatus"],
+        "右前门": ["rightFrontDoorStatus"],
+        "左后门": ["leftRearDoorStatus"],
+        "右后门": ["rightRearDoorStatus"],
+        "左前车窗": ["diverWindow", "driverWindow", "leftFrontDoorrWindow", "leftFrontDoorWindow"],
+        "右前车窗": ["passengerWindow"],
+        "左后车窗": ["leftRearWindow"],
+        "右后车窗": ["rightRearWindow"],
+        "天窗": ["sunroof", "skyWindow", "dormer"],
+        "后备箱": ["trunk"],
+        "前机盖": ["hood"]
+      }
+    },
+    "engine": {
+      "label": "发动机",
+      "runningText": "运行中",
+      "stoppedText": "熄火",
+      "color": "defaultText",
+      "note": "取消原「运行中」绿色，统一默认字色"
+    },
+    "unchanged": ["灯光", "胎压", "油耗", "其它数值项"]
+  }
+}

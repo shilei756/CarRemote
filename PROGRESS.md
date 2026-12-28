@@ -379,3 +379,12 @@
 - 天气 `WeatherSkyView`：18:00–06:00 自动切夜间（深蓝夜空渐变 + 28 颗星 + 月亮），
   白天恢复太阳/白云；每分钟检查跨昼夜边界自动重建，全部 CoreAnimation 合成，零逐帧重绘。
 - App 版本 1.29.0 / build 162。
+
+### 2026-12-28 19:25 · 会话A（1.29.0 安卓移植方法包）
+- 用户要求把另一账号 1.29.0 的两项更新整理成安卓端可照抄的移植方法。
+- 新增 `docs/android-port/04_车况状态颜色与天气夜间模式.md` + 两份参数 JSON +
+  `StatusColorRules.kt` / `NightSkyRules.kt` 参照实现 + iOS 原文件 `StatusAndPanoramaSheets.swift` /
+  `WeatherSkyView.swift` 快照。
+- 关键澄清：「黑字」= `WebTheme.txt`（浅色 `#1E293B` / 深色 `#E7EAEF` / 换肤 myth.txtHex），
+  不是硬编码纯黑；红字 = `#EF4444`（换肤 myth.goldHex）。
+- 交付包：`/workspace/CarRemote-安卓移植-车况颜色与天气夜间模式-1.29.0.zip`。
