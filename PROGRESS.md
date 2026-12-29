@@ -403,3 +403,10 @@
   圆形按钮与功能格描边最低 alpha 0.745、1.5pt；TabBar 上透明下 0x66FFFFFF 渐变；图标黑/夜间白。
 - App 版本 1.30.0 / build 163。
 - 构建 `52539498573` 因 GitHub macOS runner 排队 15 分钟 steps=0 被自动取消（非编译错误），重排构建。
+- 编译错误逐轮修复（均在 macOS runner 排队后暴露）：
+  - `SharedStore.swift`：`attrs[.fileSize]` → `attrs[FileAttributeKey.size]`；`ArraySlice<String>` → `Array(...)`。
+  - `VideoWallpaperView.swift`：删除重复声明的 `makeCoordinator() -> ()`。
+  - `MascotSpriteView.swift`：`ctx.drawLinearGradient(from:to:options:)` → `ctx.drawLinearGradient(grad, start:end:options:)`（2 处）；`NSAttributedString.draw(in:)` → `draw(with:)`。
+  - `WebTheme.swift`：`nightActive` 改读 `SharedStore.loadAppTheme()`，避开 `ThemeManager.shared.theme` 的 `@MainActor` 隔离报错。
+- 多轮纯排队超时（steps=0）后由自动重排守护接管，第 4 轮 `52567539737` 成功：Archive 编译、导出 IPA、上传产物全部通过。
+- 交付 IPA：`/workspace/CarRemote-1.30.0-车旁小羊精灵+动态视频壁纸.ipa`（`CarRemote-1.30.0-b317-20261229-1656-08bcefe.ipa`，45,360,030 bytes）。
