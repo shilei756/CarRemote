@@ -1318,7 +1318,7 @@ public enum SharedStore {
         guard let dest = videoWallpaperURL else { return false }
         let fm = FileManager.default
         guard let attrs = try? fm.attributesOfItem(atPath: source.path),
-              let size = attrs[.fileSize] as? NSNumber, size.int64Value <= 80 * 1024 * 1024 else {
+              let size = attrs[FileAttributeKey.size] as? NSNumber, size.int64Value <= 80 * 1024 * 1024 else {
             return false
         }
         do {
@@ -1363,7 +1363,7 @@ public enum SharedStore {
     /// 小羊气泡最近 3 条提示 key（持久化，避开重复）
     public static func loadMascotRecentTipKeys() -> [String] {
         let raw = allDefaults.compactMap({ $0.string(forKey: Key.mascotRecentTipKeys) }).first ?? ""
-        return raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }.suffix(3)
+        return Array(raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }.suffix(3))
     }
 
     public static func saveMascotRecentTipKeys(_ keys: [String]) {

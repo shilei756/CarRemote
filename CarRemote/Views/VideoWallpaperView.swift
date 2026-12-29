@@ -142,8 +142,6 @@ struct VideoWallpaperHostView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
         VideoWallpaperController.shared.detach(uiView)
     }
-
-    func makeCoordinator() -> () { () }
 }
 
 // MARK: - 底部 Tab 栏跟随视频壁纸
