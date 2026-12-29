@@ -93,10 +93,16 @@ private struct AppearanceRoot: View {
     }
 
     var body: some View {
-        RootView()
-            .preferredColorScheme(preferredScheme)
-            // 主题 / 神兽主题切换时触发一次重绘，动态色随之重解析
-            .animation(.easeInOut(duration: 0.2), value: preferredScheme)
+        ZStack {
+            // 1.30.0：动态视频壁纸全屏底层，贯穿五个 Tab，切 Tab 不重建 player
+            VideoWallpaperHostView()
+                .environmentObject(themeManager)
+                .ignoresSafeArea()
+            RootView()
+                .preferredColorScheme(preferredScheme)
+                // 主题 / 神兽主题切换时触发一次重绘，动态色随之重解析
+                .animation(.easeInOut(duration: 0.2), value: preferredScheme)
+        }
     }
 }
 

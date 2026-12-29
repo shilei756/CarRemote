@@ -2,6 +2,9 @@ import Foundation
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
 
 // MARK: - 本地设置
 
@@ -797,6 +800,12 @@ public enum SharedStore {
         static let mythTheme = "carremote.mythTheme"
         static let customCarName = "carremote.customCarName"
         static let customWallpaper = "carremote.customWallpaper"
+        /// 1.30.0 壁纸模式：preset / image / video（视频壁纸为独立沙盒文件）
+        static let wallpaperMode = "carremote.wallpaperMode"
+        /// 1.30.0 视频壁纸贴片透明度档位：solid / semi / transparent
+        static let tileOpacityMode = "carremote.tileOpacityMode"
+        /// 1.30.0 小羊气泡最近 3 条 key（与安卓 mascot_tips / recent_keys 对齐）
+        static let mascotRecentTipKeys = "carremote.mascotRecentTipKeys"
         /// 1.19.0 个性车皮：车身膜 / 轮毂 / 刹车钳
         static let carWrap = "carremote.carWrap"
         static let wheelStyle = "carremote.wheelStyle"
@@ -1259,6 +1268,108 @@ public enum SharedStore {
     }
     /// 自定义壁纸变化（新增/移除）后发出，供所有 WebConsoleBackground 实例重读。
     public static let didChangeCustomWallpaper = Notification.Name("carremote.didChangeCustomWallpaper")
+
+    // MARK: - 1.30.0 动态视频壁纸与贴片透明度
+
+    /// 壁纸模式：preset（内置）/ image（自定义图片）/ video（动态视频）
+    /// 从老版本迁移：若存在 customWallpaper 且未写过本键，视为 image。
+    public static func loadWallpaperMode() -> String {
+        if let v = allDefaults.compactMap({ $0.string(forKey: Key.wallpaperMode) }).first,
+           ["preset", "image", "video"].contains(v) {
+            return v
+        }
+        return loadCustomWallpaper() != nil ? "image" : "preset"
+    }
+
+    public static func saveWallpaperMode(_ mode: String) {
+        let clean = ["preset", "image", "video"].contains(mode) ? mode : "preset"
+        allDefaults.forEach { $0.set(clean, forKey: Key.wallpaperMode) }
+        NotificationCenter.default.post(name: didChangeWallpaperMode, object: clean)
+    }
+
+    public static let didChangeWallpaperMode = Notification.Name("carremote.didChangeWallpaperMode")
+
+    /// 贴片透明度档位：solid=1.0 / semi=0.141 / transparent=0.031（与安卓 255/36/8 对齐）
+    public static func loadTileOpacityMode() -> String {
+        let v = allDefaults.compactMap({ $0.string(forKey: Key.tileOpacityMode) }).first ?? "semi"
+        return ["solid", "semi", "transparent"].contains(v) ? v : "semi"
+    }
+
+    public static func saveTileOpacityMode(_ mode: String) {
+        let clean = ["solid", "semi", "transparent"].contains(mode) ? mode : "semi"
+        allDefaults.forEach { $0.set(clean, forKey: Key.tileOpacityMode) }
+        NotificationCenter.default.post(name: didChangeTileOpacity, object: clean)
+    }
+
+    public static let didChangeTileOpacity = Notification.Name("carremote.didChangeTileOpacity")
+
+    /// 视频壁纸沙盒路径：Documents/wallpapers/custom.mp4
+    /// 不转码、流式复制；相册原视频删除或移动后壁纸不失效。
+    public static var videoWallpaperURL: URL? {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return docs.appendingPathComponent("wallpapers/custom.mp4")
+    }
+
+    /// 保存视频壁纸，返回是否成功。上限 80MB，超限保留原壁纸。
+    @discardableResult
+    public static func saveVideoWallpaper(from source: URL) -> Bool {
+        guard let dest = videoWallpaperURL else { return false }
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: source.path),
+              let size = attrs[.fileSize] as? NSNumber, size.int64Value <= 80 * 1024 * 1024 else {
+            return false
+        }
+        do {
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dest.path) {
+                try fm.removeItem(at: dest)
+            }
+            // loadFileRepresentation 给出的是临时文件，复制而非移动，避免系统清理临时目录后失效
+            try fm.copyItem(at: source, to: dest)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var target = dest
+            try target.setResourceValues(values)
+            saveWallpaperMode("video")
+            return true
+        } catch {
+            try? fm.removeItem(at: dest)
+            return false
+        }
+    }
+
+    public static func deleteVideoWallpaper() {
+        if let url = videoWallpaperURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        if loadWallpaperMode() == "video" {
+            saveWallpaperMode("preset")
+        }
+    }
+
+    /// 视频壁纸缩略图（首帧）
+    public static func videoWallpaperThumbnail() -> UIImage? {
+        guard let url = videoWallpaperURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let asset = AVAsset(url: url)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 240, height: 240)
+        guard let cg = try? gen.copyCGImage(at: .zero, actualTime: nil) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// 小羊气泡最近 3 条提示 key（持久化，避开重复）
+    public static func loadMascotRecentTipKeys() -> [String] {
+        let raw = allDefaults.compactMap({ $0.string(forKey: Key.mascotRecentTipKeys) }).first ?? ""
+        return raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }.suffix(3)
+    }
+
+    public static func saveMascotRecentTipKeys(_ keys: [String]) {
+        let clean = Array(keys.suffix(3))
+        allDefaults.forEach { $0.set(clean.joined(separator: "|"), forKey: Key.mascotRecentTipKeys) }
+    }
 
     /// 1.20.0 小组件/车况卡用车模渲染图（带当前车皮）。
     /// 主 App 离屏渲染后写入 App Group 容器；Widget 扩展从中读取。

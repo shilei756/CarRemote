@@ -14,9 +14,14 @@ private struct RefreshFeedback: Equatable {
 struct MainTabView: View {
     @EnvironmentObject private var appState: AppState
     @StateObject private var tabRouter = TabRouter.shared
+    /// 1.30.0：壁纸模式/夜间/贴片透明度变化后刷新 Tab 栏与 tint
+    @ObservedObject private var themeManager = ThemeManager.shared
+    @State private var wallpaperRevision = 0
 
     var body: some View {
-        TabView(selection: $tabRouter.selectedTab) {
+        _ = wallpaperRevision
+        _ = themeManager.theme
+        return TabView(selection: $tabRouter.selectedTab) {
             DashboardView(appState: appState)
                 .tabItem {
                     Label("控车", systemImage: "car.circle.fill")
@@ -43,7 +48,14 @@ struct MainTabView: View {
                 }
                 .tag(TabRouter.Tab.profile)
         }
-        .tint(WebTheme.blue)
+        .tint(WebTheme.videoWallpaperActive ? WebTheme.txt : WebTheme.blue)
+        .background(TabBarWallpaperConfigurator())
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeWallpaperMode)) { _ in
+            wallpaperRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeTileOpacity)) { _ in
+            wallpaperRevision += 1
+        }
     }
 }
 
@@ -152,7 +164,7 @@ struct DashboardView: View {
                                         .fill(.clear)
                                         .frame(width: 34, height: 34)
                                     Circle()
-                                        .strokeBorder(WebTheme.border, lineWidth: 1)
+                                        .strokeBorder(WebTheme.controlOutline, lineWidth: WebTheme.controlOutlineWidth)
                                         .frame(width: 34, height: 34)
                                     if appState.isRefreshing {
                                         ProgressView()
@@ -433,9 +445,20 @@ struct DashboardView: View {
         VStack(spacing: 0) {
             // 1.27.5：3D 舞台已铺满整个上半区，这里只保留等高占位（不拦截触摸，
             // 让拖动 / 捏合直接落到下层的全幅 WebView 上）。
+            // 1.30.0：车旁小羊精灵（与安卓 v3.2.2 同素材同参数），
+            // 覆盖在车模之上，仅小羊本体矩形消费点击，其余手势穿透给车模。
             Color.clear
                 .frame(height: 366)
                 .allowsHitTesting(false)
+                .overlay(
+                    MascotSpriteView(
+                        status: status,
+                        weather: weatherService.kind ?? .clear,
+                        paused: scrollMonitor.isScrolling
+                    )
+                    .frame(width: UIScreen.main.bounds.width - 32, height: 366)
+                    .allowsHitTesting(true)
+                )
 
             // 车况状态徽章（网页版 carStateTags）：1.15.7 改为多条横向排布，
             // 有异常时把所有状态（车门未锁/车窗未关/天窗未关/已启动）并排显示，全部正常才显示绿色胶囊。
@@ -1420,7 +1443,7 @@ struct ACTempSheet: View {
                             .frame(width: 48, height: 48)
                             .background(WebTheme.card2)
                             .clipShape(Circle())
-                            .overlay(Circle().strokeBorder(WebTheme.border, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(WebTheme.controlOutline, lineWidth: WebTheme.controlOutlineWidth))
                     }
                     .disabled(temp <= 16)
                     .accessibilityLabel("降低目标温度")
@@ -1441,7 +1464,7 @@ struct ACTempSheet: View {
                             .frame(width: 48, height: 48)
                             .background(WebTheme.card2)
                             .clipShape(Circle())
-                            .overlay(Circle().strokeBorder(WebTheme.border, lineWidth: 1))
+                            .overlay(Circle().strokeBorder(WebTheme.controlOutline, lineWidth: WebTheme.controlOutlineWidth))
                     }
                     .disabled(temp >= 32)
                     .accessibilityLabel("升高目标温度")

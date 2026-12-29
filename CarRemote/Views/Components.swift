@@ -141,7 +141,9 @@ struct ControlButtonView: View {
                     } else {
                         Image(systemName: displaySymbol)
                             .font(.system(size: isPrimary ? 26 : 22, weight: .semibold))
-                            .foregroundStyle(WebTheme.myth != nil ? WebTheme.blue : iconColor)
+                            .foregroundStyle(WebTheme.videoWallpaperActive
+                                             ? WebTheme.txt
+                                             : (WebTheme.myth != nil ? WebTheme.blue : iconColor))
                     }
                 }
                 .frame(height: 30)

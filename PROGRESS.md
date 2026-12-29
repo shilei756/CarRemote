@@ -388,3 +388,17 @@
 - 关键澄清：「黑字」= `WebTheme.txt`（浅色 `#1E293B` / 深色 `#E7EAEF` / 换肤 myth.txtHex），
   不是硬编码纯黑；红字 = `#EF4444`（换肤 myth.goldHex）。
 - 交付包：`/workspace/CarRemote-安卓移植-车况颜色与天气夜间模式-1.29.0.zip`。
+
+### 2026-12-29 22:15 · 1.30.0 车旁小羊精灵 + 动态视频壁纸（对齐安卓 v3.2.2）
+- 素材：从资料库「小羊精灵-源码-v3.2.2.zip」取回原版 `mascot_lamb.png`（261×302 RGBA），
+  与 `MascotSpriteView.kt` / `MascotTipProvider.kt` 逐参数对齐。
+- 小羊精灵 `MascotSpriteView.swift`：56×64.8pt、淡青柔光 47.6pt、代码绘双翼 24×16pt、
+  随机左右安全区落位、相对时间 `CACurrentMediaTime()` 驱动飘动/浮动/摇摆/呼吸/扇翅、9 类真实数据
+  气泡文案 + 最近 3 条去重 + 9 秒淡出 700ms、`hitTest` 仅本体矩形命中其余穿透车模手势。
+- 动态视频壁纸 `VideoWallpaperView.swift` / `VideoWallpaperPicker.swift`：PHPicker `.videos` ≤80MB、
+  流式复制至 `Documents/wallpapers/custom.mp4`（不转码、排除备份）、全局唯一 `AVPlayerLayer`
+  `.resizeAspectFill` 全屏铺满五 Tab 无 transform、静音循环、退后台暂停、夜间隐藏并移除 item、
+  首帧缩略图、长按移除。
+- 贴片透明度三档 `solid=1.0 / semi=0.141 / transparent=0.031`，夜间或无壁纸强制 1.0；
+  圆形按钮与功能格描边最低 alpha 0.745、1.5pt；TabBar 上透明下 0x66FFFFFF 渐变；图标黑/夜间白。
+- App 版本 1.30.0 / build 163。

@@ -50,6 +50,38 @@ enum WebTheme {
         })
     }
 
+    /// 1.30.0 贴片透明度：仅视频壁纸 + 非夜间时按档位生效，其余强制 1.0。
+    /// 与安卓 255 / 36 / 8 对齐 → 1.000 / 0.141 / 0.031。
+    static var videoWallpaperActive: Bool {
+        SharedStore.loadWallpaperMode() == "video"
+            && SharedStore.videoWallpaperURL.map { FileManager.default.fileExists(atPath: $0.path) } == true
+            && !nightActive
+    }
+
+    static var nightActive: Bool {
+        if let myth = SharedStore.loadMythTheme() { return myth.isDark }
+        return ThemeManager.shared.theme == .dark
+    }
+
+    static var tileOpacity: Double {
+        guard videoWallpaperActive else { return 1.0 }
+        switch SharedStore.loadTileOpacityMode() {
+        case "solid": return 1.0
+        case "transparent": return 8.0 / 255.0
+        default: return 36.0 / 255.0
+        }
+    }
+
+    /// 圆形控车按钮与功能格描边：视频壁纸下最低 alpha 0.745、1.5pt，
+    /// 保证按键圈在任意视频画面上清晰可辨，不受贴片透明度削弱。
+    static var controlOutline: Color {
+        if videoWallpaperActive {
+            return adaptive(light: 0xc5cad4, dark: 0x636366).opacity(190.0 / 255.0)
+        }
+        return border
+    }
+    static var controlOutlineWidth: CGFloat { videoWallpaperActive ? 1.5 : 1 }
+
     // 背景与卡片
     static var bg0: Color {
         if let myth { return Color(hex: myth.bgHex) }
@@ -57,19 +89,25 @@ enum WebTheme {
     }
     static var card: Color {
         // 神兽水墨主题：白卡；1.11.2 深色科技主题：深色玻璃卡；漫画：米白纸卡；其余跟随系统
+        let base: Color
         if let myth {
-            if myth.isComic { return Color(hex: 0xfffdf3) }
-            if myth.isDark { return Color(hex: 0x141a24).opacity(0.92) }
-            return Color(hex: 0xffffff)
+            if myth.isComic { base = Color(hex: 0xfffdf3) }
+            else if myth.isDark { base = Color(hex: 0x141a24).opacity(0.92) }
+            else { base = Color(hex: 0xffffff) }
+        } else {
+            base = adaptive(light: 0xffffff, dark: 0x181c23)
         }
-        return adaptive(light: 0xffffff, dark: 0x181c23)
+        return base.opacity(tileOpacity)
     }
     static var card2: Color {
+        let base: Color
         if let myth {
-            if myth.isDark { return Color(hex: myth.deepHex).opacity(0.72) }
-            return Color(hex: myth.bgHex).opacity(0.55)
+            if myth.isDark { base = Color(hex: myth.deepHex).opacity(0.72) }
+            else { base = Color(hex: myth.bgHex).opacity(0.55) }
+        } else {
+            base = adaptive(light: 0xf1f4f8, dark: 0x20252e)
         }
-        return adaptive(light: 0xf1f4f8, dark: 0x20252e)
+        return base.opacity(tileOpacity)
     }
     static var border: Color {
         if let myth { return Color(hex: myth.mainHex).opacity(0.22) }
@@ -268,7 +306,7 @@ extension View {
         } else {
             self.background(WebTheme.card.opacity(0.9))
                 .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(WebTheme.border, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(WebTheme.controlOutline, lineWidth: WebTheme.controlOutlineWidth))
                 .shadow(color: WebTheme.cardShadow, radius: 8, x: 0, y: 2)
         }
     }
@@ -392,6 +430,10 @@ private struct PetalFallModifier: ViewModifier {
 struct WebConsoleBackground: View {
     /// 用户自定义壁纸（相册上传）；非空时整页铺该图，忽略默认渐变
     @State private var customImage: UIImage?
+    /// 1.30.0：夜间模式切换时立即收起视频层、恢复纯色底
+    @ObservedObject private var themeManager = ThemeManager.shared
+    /// 1.30.0：壁纸模式/贴片透明度变化后触发 body 重算
+    @State private var wallpaperRevision = 0
 
     init() {
         if let data = SharedStore.loadCustomWallpaper(), let img = UIImage(data: data) {
@@ -423,8 +465,15 @@ struct WebConsoleBackground: View {
     }
 
     var body: some View {
-        ZStack {
-            if let customImage {
+        _ = wallpaperRevision // 1.30.0：模式/档位变化时强制重算
+        _ = themeManager.theme // 1.30.0：夜间模式切换立即收起视频层
+        return ZStack {
+            if WebTheme.videoWallpaperActive {
+                // 1.30.0：动态视频壁纸由全局唯一 AVPlayerLayer 铺满五个 Tab 底层，
+                // 这里必须透明让视频透出；夜间模式时 videoWallpaperActive=false，
+                // 回纯色 WebTheme.bg0，杜绝灰影残留。
+                Color.clear
+            } else if let customImage {
                 // 自定义壁纸：整页铺满，叠一层轻量压暗保证卡片/文字可读。
                 // 关键：scaledToFill 的图片理想尺寸会撑大父级 ZStack 坐标系，
                 // 把内容推进状态栏区导致顶部按钮点不到。这里把尺寸钉死为屏幕 point
@@ -500,6 +549,13 @@ struct WebConsoleBackground: View {
             } else {
                 customImage = nil
             }
+            wallpaperRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeWallpaperMode)) { _ in
+            wallpaperRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SharedStore.didChangeTileOpacity)) { _ in
+            wallpaperRevision += 1
         }
     }
 }

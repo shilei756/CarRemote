@@ -602,6 +602,12 @@ struct WallpaperSheet: View {
     /// 自定义壁纸选择
     @State private var showImagePicker = false
     @State private var hasCustomWallpaper: Bool = SharedStore.loadCustomWallpaper() != nil
+    /// 1.30.0 动态视频壁纸
+    @State private var showVideoPicker = false
+    @State private var hasVideoWallpaper: Bool = SharedStore.loadWallpaperMode() == "video"
+    @State private var videoThumbnail: UIImage? = SharedStore.videoWallpaperThumbnail()
+    @State private var tileOpacityMode: String = SharedStore.loadTileOpacityMode()
+    @State private var videoError: String?
 
     /// 当前神兽主题（AppState 持久化发布属性，变化时整树换色）
     private var myth: MythTheme? {
@@ -649,7 +655,10 @@ struct WallpaperSheet: View {
                 onPick: { image in
                     if let data = downscaleToJPEG(image) {
                         SharedStore.saveCustomWallpaper(data)
+                        SharedStore.saveWallpaperMode("image")
                         hasCustomWallpaper = true
+                        hasVideoWallpaper = false
+                        SharedStore.deleteVideoWallpaper()
                     }
                 },
                 onCancel: { },
@@ -657,6 +666,23 @@ struct WallpaperSheet: View {
             )
             .background(WebTheme.bg0.ignoresSafeArea())
         }
+        // 1.30.0：动态视频壁纸同样全屏呈现，避免嵌套 sheet 导致手势被劫持
+        .fullScreenCover(isPresented: $showVideoPicker) {
+                VideoWallpaperPicker(
+                    onPicked: { url in
+                        if url == nil {
+                            videoError = "视频超过 80MB 或读取失败，已保留原壁纸"
+                        } else {
+                            videoError = nil
+                            hasVideoWallpaper = true
+                            videoThumbnail = SharedStore.videoWallpaperThumbnail()
+                            hasCustomWallpaper = false
+                        }
+                    },
+                    onDismiss: { showVideoPicker = false }
+                )
+                .background(WebTheme.bg0.ignoresSafeArea())
+            }
     }
 
     /// 壁纸选项（push 模式下点选即时保存）
@@ -666,22 +692,26 @@ struct WallpaperSheet: View {
                 title: "樱花飘落",
                 subtitle: "卡片顶部花瓣缓缓飘落（网页版默认）",
                 symbol: "snowflake",
-                selected: sakuraEnabled && !hasCustomWallpaper
+                selected: sakuraEnabled && !hasCustomWallpaper && !hasVideoWallpaper
             ) {
                 sakuraEnabled = true
                 SharedStore.saveCustomWallpaper(nil)
+                SharedStore.deleteVideoWallpaper()
                 hasCustomWallpaper = false
+                hasVideoWallpaper = false
                 if isPushed { SharedStore.saveSakuraEnabled(true) }
             }
             wallpaperOption(
                 title: "纯净背景",
                 subtitle: "仅保留浅色背景与光晕，无花瓣动画",
                 symbol: "circle",
-                selected: !sakuraEnabled && !hasCustomWallpaper
+                selected: !sakuraEnabled && !hasCustomWallpaper && !hasVideoWallpaper
             ) {
                 sakuraEnabled = false
                 SharedStore.saveCustomWallpaper(nil)
+                SharedStore.deleteVideoWallpaper()
                 hasCustomWallpaper = false
+                hasVideoWallpaper = false
                 if isPushed { SharedStore.saveSakuraEnabled(false) }
             }
             // 自定义图片：从相册上传作为背景
@@ -689,13 +719,80 @@ struct WallpaperSheet: View {
                 title: "自定义图片",
                 subtitle: "从相册选择一张图作为背景（适配液态玻璃控车栏）",
                 symbol: "photo.on.rectangle.angled",
-                selected: hasCustomWallpaper
+                selected: hasCustomWallpaper && !hasVideoWallpaper
             ) {
                 showImagePicker = true
+            }
+            // 1.30.0 动态视频壁纸：全屏铺满、静音循环、夜间自动收起
+            wallpaperOption(
+                title: "动态视频",
+                subtitle: hasVideoWallpaper ? "已启用 · 全屏铺满静音循环，长按移除" : "从相册选一段视频（≤80MB）作全屏动态壁纸",
+                symbol: "film.stack",
+                selected: hasVideoWallpaper,
+                thumbnail: videoThumbnail
+            ) {
+                showVideoPicker = true
+            }
+            .contextMenu {
+                if hasVideoWallpaper {
+                    Button(role: .destructive) {
+                        SharedStore.deleteVideoWallpaper()
+                        hasVideoWallpaper = false
+                        videoThumbnail = nil
+                        videoError = nil
+                        SharedStore.saveWallpaperMode("preset")
+                    } label: {
+                        Label("移除动态视频壁纸", systemImage: "trash")
+                    }
+                }
+            }
+            if let videoError {
+                Text(videoError)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(WebTheme.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if hasVideoWallpaper {
+                // 1.30.0 贴片透明度三档：对齐安卓 255 / 36 / 8
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("贴片透明度")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WebTheme.muted)
+                    HStack(spacing: 8) {
+                        ForEach(Array([
+                            ("solid", "实心"), ("semi", "半透"), ("transparent", "极透")
+                        ].enumerated()), id: \.offset) { _, item in
+                            let key = item.0
+                            let label = item.1
+                            Button {
+                                tileOpacityMode = key
+                                SharedStore.saveTileOpacityMode(key)
+                            } label: {
+                                Text(label)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(tileOpacityMode == key ? WebTheme.txt : WebTheme.muted)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(tileOpacityMode == key ? WebTheme.card2 : Color.clear)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(tileOpacityMode == key ? WebTheme.blue : WebTheme.border,
+                                                          lineWidth: tileOpacityMode == key ? 1.5 : 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(12)
+                .background(WebTheme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if hasCustomWallpaper {
                 Button {
                     SharedStore.saveCustomWallpaper(nil)
+                    SharedStore.saveWallpaperMode("preset")
                     hasCustomWallpaper = false
                 } label: {
                     HStack {
@@ -1006,15 +1103,28 @@ struct WallpaperSheet: View {
         .buttonStyle(.plain)
     }
 
-    private func wallpaperOption(title: String, subtitle: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func wallpaperOption(title: String, subtitle: String, symbol: String, selected: Bool,
+                                 thumbnail: UIImage? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(selected ? WebTheme.blue : WebTheme.muted)
-                    .frame(width: 40, height: 40)
-                    .background((selected ? WebTheme.blue : WebTheme.muted).opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 40, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(selected ? WebTheme.blue : WebTheme.border, lineWidth: selected ? 1.5 : 1)
+                        )
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(selected ? WebTheme.blue : WebTheme.muted)
+                        .frame(width: 40, height: 40)
+                        .background((selected ? WebTheme.blue : WebTheme.muted).opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
