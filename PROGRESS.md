@@ -402,3 +402,4 @@
 - 贴片透明度三档 `solid=1.0 / semi=0.141 / transparent=0.031`，夜间或无壁纸强制 1.0；
   圆形按钮与功能格描边最低 alpha 0.745、1.5pt；TabBar 上透明下 0x66FFFFFF 渐变；图标黑/夜间白。
 - App 版本 1.30.0 / build 163。
+- 构建 `52539498573` 因 GitHub macOS runner 排队 15 分钟 steps=0 被自动取消（非编译错误），重排构建。
