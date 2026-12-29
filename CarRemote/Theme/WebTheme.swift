@@ -60,7 +60,9 @@ enum WebTheme {
 
     static var nightActive: Bool {
         if let myth = SharedStore.loadMythTheme() { return myth.isDark }
-        return ThemeManager.shared.theme == .dark
+        // 1.30.0：不能用 ThemeManager.shared.theme（@MainActor 隔离，非隔离上下文引用会编译报错）；
+        // 直接读同一份持久化数据，ThemeManager 的写入也会同步到这里。
+        return SharedStore.loadAppTheme() == .dark
     }
 
     static var tileOpacity: Double {

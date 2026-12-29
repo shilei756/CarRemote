@@ -375,8 +375,9 @@ struct MascotSpriteView: UIViewRepresentable {
                            startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.clip()
                 ctx.drawLinearGradient(
-                    from: CGPoint(x: curX - haloR, y: curY - haloR),
-                    to: CGPoint(x: curX + haloR, y: curY + haloR),
+                    grad,
+                    start: CGPoint(x: curX - haloR, y: curY - haloR),
+                    end: CGPoint(x: curX + haloR, y: curY + haloR),
                     options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
                 ctx.restoreGState()
@@ -433,8 +434,9 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.addPath(path)
                 ctx.clip()
                 ctx.drawLinearGradient(
-                    from: CGPoint(x: 0, y: -wingH),
-                    to: CGPoint(x: dir * wingLen, y: wingH * 0.4),
+                    grad,
+                    start: CGPoint(x: 0, y: -wingH),
+                    end: CGPoint(x: dir * wingLen, y: wingH * 0.4),
                     options: []
                 )
                 ctx.restoreGState()
@@ -486,7 +488,7 @@ struct MascotSpriteView: UIViewRepresentable {
             ctx.addPath(tri)
             ctx.fillPath()
 
-            text.draw(in: CGRect(x: bx + 10, y: by + 7, width: bubbleW - 20, height: bubbleH - 14),
+            text.draw(with: CGRect(x: bx + 10, y: by + 7, width: bubbleW - 20, height: bubbleH - 14),
                       options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             ctx.restoreGState()
         }
