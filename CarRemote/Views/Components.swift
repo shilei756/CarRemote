@@ -323,6 +323,7 @@ struct ToastModifier: ViewModifier {
         .animation(.spring(response: 0.35), value: message)
         .compatOnChange(of: message) { newValue in
             if let text = newValue, !text.isEmpty {
+                HapticsManager.notify(isError: isError)
                 VoiceAnnouncementCenter.shared.speak(text)
                 NotificationCenter.default.post(
                     name: .mascotActionTip,

@@ -49,6 +49,18 @@ final class NeuralVoiceOnlineSynthesizer {
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
+    /// 预合成一组文本（去重、跳过已缓存），供播报队列一次性备齐后连续播放，
+    /// 避免每个字母 / 数字各等一次网络往返。
+    func prefetch(_ texts: [String]) async {
+        var seen = Set<String>()
+        for raw in texts {
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, !seen.contains(t), cachedURL(for: t) == nil else { continue }
+            seen.insert(t)
+            _ = await synthesize(t)
+        }
+    }
+
     func synthesize(_ text: String, timeout: TimeInterval = 8) async -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

@@ -469,6 +469,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var detachedCommands: Set<String>
     /// 1.14.2 主页显示空调「新版/官方」切换（默认关，改到「我的」里选）
     public var showACModeOnHome: Bool
+    /// 1.34.0 触控震动反馈总开关（默认开，「我的」里可关）
+    public var hapticsEnabled: Bool
+    /// 1.34.0 触控震动强度：0.35 轻 / 0.70 标准 / 1.00 强
+    public var hapticsIntensity: Double
 
     /// 某指令是否已拆为独立玻璃个体
     public func isCommandDetached(_ command: CarCommand) -> Bool {
@@ -482,7 +486,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
              hiddenQuickCommands, hiddenMoreCommands, hiddenTools,
              tankCapacityL, car3DEnabled, uiScale, vehicleAlertEnabled,
              widgetGuardEnabled, compactStatusCard, detachedCommands,
-             showACModeOnHome
+             showACModeOnHome, hapticsEnabled, hapticsIntensity
     }
 
     public init(confirmGateCommands: Set<String>,
@@ -505,7 +509,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 widgetGuardEnabled: Bool = false,
                 compactStatusCard: Bool = true,
                 detachedCommands: Set<String>? = nil,
-                showACModeOnHome: Bool = false) {
+                showACModeOnHome: Bool = false,
+                hapticsEnabled: Bool = true,
+                hapticsIntensity: Double = 0.70) {
         self.confirmGateCommands = confirmGateCommands
         self.siriEnabledCommands = siriEnabledCommands
         self.siriMasterEnabled = siriMasterEnabled
@@ -527,6 +533,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.compactStatusCard = compactStatusCard
         self.detachedCommands = detachedCommands ?? Set(CarCommand.allCases.map { $0.rawValue })
         self.showACModeOnHome = showACModeOnHome
+        self.hapticsEnabled = hapticsEnabled
+        self.hapticsIntensity = hapticsIntensity
     }
 
     /// 旧数据兼容解码：新增字段缺省时给默认值，避免老用户设置丢失
@@ -565,6 +573,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         detachedCommands = try container.decodeIfPresent(Set<String>.self, forKey: .detachedCommands)
             ?? Set(CarCommand.allCases.map { $0.rawValue })
         showACModeOnHome = try container.decodeIfPresent(Bool.self, forKey: .showACModeOnHome) ?? false
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        hapticsIntensity = try container.decodeIfPresent(Double.self, forKey: .hapticsIntensity) ?? 0.70
     }
 
     // MARK: 自定义顺序的解析（含补齐/过滤非法值，保证渲染永远有内容）

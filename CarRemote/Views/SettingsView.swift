@@ -298,6 +298,15 @@ struct SettingsView: View {
                 ThemeManager.shared.set(next)
             }
             rowDivider
+            // 1.34.0 触控震动反馈：总开关 + 三档振动强度（即时生效）
+            toggleRow(symbol: "iphone.radiowaves.left.and.right", tint: Color.orange,
+                      title: "触控震动反馈", subtitle: "点按按钮、开关与控车时轻震一下，滑动页面不震",
+                      isOn: hapticsEnabledBinding)
+            if settings.hapticsEnabled {
+                rowDivider
+                hapticsIntensityRow
+            }
+            rowDivider
             // 背景壁纸
             linkRow(symbol: "photo.fill", tint: Color.pink,
                     title: "背景壁纸", subtitle: "樱花花瓣 / 神兽主题换装") {
@@ -765,6 +774,56 @@ struct SettingsView: View {
                 WidgetCenter.shared.reloadAllTimelines()
             }
         )
+    }
+
+    /// 1.34.0 触控震动总开关：改动立即落盘，下一次点按就按新设置震动
+    private var hapticsEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { settings.hapticsEnabled },
+            set: { enabled in
+                settings.hapticsEnabled = enabled
+                saveSettings()
+                if enabled { HapticsManager.preview(HapticsIntensity.from(raw: settings.hapticsIntensity)) }
+            }
+        )
+    }
+
+    /// 1.34.0 振动强度三档（轻 / 标准 / 强），选择时给一次即时触感预览
+    private var hapticsIntensityRow: some View {
+        let current = HapticsIntensity.from(raw: settings.hapticsIntensity)
+        return HStack(spacing: 12) {
+            rowIcon(symbol: "waveform.path.ecg", tint: Color.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("振动强度")
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(WebTheme.txt)
+                Text("点按时的震动力度，选完可立即感受")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(WebTheme.faint)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                ForEach(HapticsIntensity.allCases) { level in
+                    Button {
+                        settings.hapticsIntensity = Double(level.intensity)
+                        saveSettings()
+                        HapticsManager.preview(level)
+                    } label: {
+                        Text(level.title)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(current == level ? WebTheme.blue : WebTheme.card2)
+                            .foregroundStyle(current == level ? Color.white : WebTheme.muted)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .accessibilityLabel("振动强度，当前\(current.title)")
     }
 
     private func saveSettings() {

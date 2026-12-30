@@ -13,6 +13,8 @@ struct CarRemoteApp: App {
         // 本地通知代理：App 在前台时也让「车辆异常持续提醒」横幅可见，
         // 点击通知可一键回到控车页。仅为已授权用户生效，不在此处请求权限。
         UNUserNotificationCenter.current().delegate = VehicleAlertNotificationDelegate.shared
+        // 1.34.0：安装全局触控震动反馈（只拦截真实点按，滑动不震；「我的」可开关与调强度）
+        HapticsManager.install()
     }
 
     var body: some Scene {

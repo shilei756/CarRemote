@@ -2,21 +2,24 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-// MARK: - v3.3.1 全 App「语音 + 文字」播报中心（全神经语音音色）
+// MARK: - v3.3.1 全 App「语音 + 文字」播报中心（全神经语音音色，1.34.0 连续无卡顿引擎）
 
 /// 音色与用户提供的 8 条小羊神经语音完全一致：
 /// Edge TTS `zh-CN-XiaoxiaoNeural`，语速 +10%、音调 +30Hz（可爱童声）。
-/// 所有新增播报优先从 `voice_phrases.json` 短语库匹配同音色 mp3 顺序播放；
-/// 库外任意文字用 `NeuralVoiceOnlineSynthesizer` 联网实时合成同音色并缓存；
-/// 仅彻底断网时才降级系统 TTS。
+///
+/// 1.34.0 消除「遇到字母 / 数字就卡顿」的两处根因：
+/// 1) 旧版把每个数字拆成单独 mp3，每读一个数字都重建 AVQueuePlayer → 逐个缓冲停顿；
+///    现改为 AVAudioEngine + AVAudioPlayerNode，把全部片段解码成 PCM 后在同一时间轴连续排程，段间零间隙。
+/// 2) 旧版未命中短语库的字母 / 数字逐字符发起在线合成，每个字符一次网络往返；
+///    现改为把连续未覆盖文本合并为整段（含数字、字母、单位），一次在线合成、本地缓存，顺序自然连读。
 final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
 
     static let shared = VoiceAnnouncementCenter()
 
     enum Segment {
-        case raw(String)          // 本地预生成同音色 mp3 文件名
-        case neuralOnline(String) // 库外任意文字：在线同音色神经合成并缓存
-        case speech(String)       // 兜底：离线且在线合成失败时的系统 TTS
+        case raw(String)           // 本地预生成同音色 mp3 文件名
+        case neuralOnline(String)  // 库外任意文字：在线同音色合成并缓存
+        case speech(String)        // 仅显式指定时的系统 TTS 兜底
     }
 
     private struct QueueItem {
@@ -24,24 +27,41 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
         let onFinish: (() -> Void)?
     }
 
+    private enum PlayUnit {
+        case url(URL)
+        case speech(String)
+    }
+
+    /// 只有长度 ≥ 5 的完整短语才切成本地 mp3；
+    /// 短词、单位、数字、字母一律并入在线神经合成整段，避免碎片化播放与多次网络请求。
+    private static let minRawPhraseLength = 5
+
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
     private let synthesizer = AVSpeechSynthesizer()
-    private let audioPlayer = AVQueuePlayer()
+    /// 全部神经语音素材统一 24kHz / mono，直接按此格式解码与排程
+    private let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                             sampleRate: 24000, channels: 1, interleaved: false)!
+    private let bufferCache = NSCache<NSString, AVAudioPCMBuffer>()
+    private var engineReady = false
+
     private var queue: [QueueItem] = []
+    private var activeTask: Task<Void, Never>?
     private var busy = false
     private var stopped = false
     private var generation = 0
     private var generationAtLastStart = 0
-    private var itemToken: NSObjectProtocol?
     private var fallbackWork: DispatchWorkItem?
     private var currentOnFinish: (() -> Void)?
 
-    // 短语索引：规范化文本 -> mp3 文件名；按长度降序贪心匹配
+    // 短语索引：规范化文本 -> mp3 文件名
     private var phraseIndex: [String: String] = [:]
     private var sortedKeys: [String] = []
     private var maxKeyLength = 0
 
     private override init() {
         super.init()
+        bufferCache.countLimit = 160
         synthesizer.delegate = self
         loadPhraseIndex()
         NotificationCenter.default.addObserver(
@@ -112,125 +132,199 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func clearCurrent() {
+        activeTask?.cancel()
+        activeTask = nil
         fallbackWork?.cancel()
         fallbackWork = nil
-        itemToken = nil
         currentOnFinish = nil
-        audioPlayer.pause()
-        audioPlayer.removeAllItems()
+        player.stop()
         synthesizer.stopSpeaking(at: .immediate)
         busy = false
     }
 
-    // MARK: - 队列驱动
+    private func startEngine() {
+        if !engineReady {
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
+            engineReady = true
+        }
+        if !engine.isRunning { try? engine.start() }
+    }
+
+    // MARK: - 队列驱动（并发预取 + 连续 PCM 排程）
 
     private func pump() {
         guard !busy, !stopped, !queue.isEmpty else { return }
-        let item = queue.removeFirst()
+        let items = queue
+        queue.removeAll()
         let gen = generation
-        switch item.segment {
-        case .raw(let name):
-            guard let url = Bundle.main.url(forResource: name, withExtension: "mp3") else {
-                item.onFinish?()
-                pump()
-                return
-            }
-            play(rawURL: url, item: item, gen: gen)
-
-        case .neuralOnline(let text):
-            busy = true
-            generationAtLastStart = gen
-            Task {
-                let url = await NeuralVoiceOnlineSynthesizer.shared.synthesize(text)
-                await MainActor.run {
-                    guard self.generation == gen else { return }
-                    if let url {
-                        self.play(rawURL: url, item: item, gen: gen)
-                    } else {
-                        // 离线或在线服务不可达：降级系统 TTS，仍保留完整文字播报
-                        self.busy = false
-                        self.queue.insert(QueueItem(segment: .speech(text), onFinish: item.onFinish), at: 0)
-                        self.pump()
-                    }
-                }
-            }
-
-        case .speech(let text):
-            let u = AVSpeechUtterance(string: text)
-            u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-                ?? AVSpeechSynthesisVoice(language: "zh-Hans")
-            // 兜底仍尽量向神经童声靠拢
-            u.rate = 0.54
-            u.pitchMultiplier = 1.28
-            u.volume = 1.0
-            busy = true
-            generationAtLastStart = gen
-            currentOnFinish = item.onFinish
-            synthesizer.speak(u)
-            fallbackWork?.cancel()
-            let expected = max(1.2, Double(text.count) * 0.28) + 2.0
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.generation == gen, self.busy else { return }
-                self.synthesizer.stopSpeaking(at: .immediate)
-                self.afterCurrent(item.onFinish)
-            }
-            fallbackWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + expected, execute: work)
-        }
-    }
-
-    private func play(rawURL url: URL, item: QueueItem, gen: Int) {
         busy = true
         generationAtLastStart = gen
-        currentOnFinish = item.onFinish
-        let avItem = AVPlayerItem(url: url)
-        audioPlayer.removeAllItems()
-        audioPlayer.insert(avItem, after: nil)
-        if let token = itemToken { NotificationCenter.default.removeObserver(token) }
-        itemToken = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime, object: avItem, queue: .main
-        ) { [weak self] _ in
-            guard let self, self.generation == gen else { return }
-            self.afterCurrent(item.onFinish)
+        let finish = items.last?.onFinish
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            // 所有未缓存的在线段一次性预合成：缓存命中秒回，未命中只等一次网络往返
+            let pending = items.compactMap { item -> String? in
+                guard case .neuralOnline(let text) = item.segment,
+                      NeuralVoiceOnlineSynthesizer.shared.cachedURL(for: text) == nil else { return nil }
+                return text
+            }
+            if !pending.isEmpty {
+                await NeuralVoiceOnlineSynthesizer.shared.prefetch(pending)
+            }
+            await MainActor.run {
+                guard self.generation == gen, !self.stopped else { return }
+                let units = self.resolve(items)
+                self.playUnits(units, index: 0, gen: gen) { [weak self] in
+                    guard let self else { return }
+                    self.busy = false
+                    finish?()
+                    self.pump()
+                }
+            }
         }
-        // 播放失败的兜底（损坏/格式不支持）
-        fallbackWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.generation == gen, self.busy else { return }
-            self.afterCurrent(item.onFinish)
-        }
-        fallbackWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
-        audioPlayer.play()
+        activeTask = task
     }
 
-    private func afterCurrent(_ onFinish: (() -> Void)?) {
-        fallbackWork?.cancel()
-        fallbackWork = nil
-        if let token = itemToken {
-            NotificationCenter.default.removeObserver(token)
-            itemToken = nil
+    private func resolve(_ items: [QueueItem]) -> [PlayUnit] {
+        var units: [PlayUnit] = []
+        for item in items {
+            switch item.segment {
+            case .raw(let name):
+                if let url = Bundle.main.url(forResource: name, withExtension: "mp3") {
+                    units.append(.url(url))
+                }
+            case .neuralOnline(let text):
+                if let url = NeuralVoiceOnlineSynthesizer.shared.cachedURL(for: text) {
+                    units.append(.url(url))
+                } else {
+                    // 彻底断网 / 在线合成失败：用本地同音色短语库拼装，绝不突然切成系统女声
+                    for name in Self.localFallbackNames(text, index: phraseIndex,
+                                                        sortedKeys: sortedKeys, maxLength: maxKeyLength) {
+                        if let url = Bundle.main.url(forResource: name, withExtension: "mp3") {
+                            units.append(.url(url))
+                        }
+                    }
+                }
+            case .speech(let text):
+                units.append(.speech(text))
+            }
         }
-        audioPlayer.pause()
-        audioPlayer.removeAllItems()
-        let done = onFinish ?? currentOnFinish
-        currentOnFinish = nil
-        busy = false
-        done?()
-        pump()
+        return units
+    }
+
+    private func playUnits(_ units: [PlayUnit], index: Int, gen: Int, done: @escaping () -> Void) {
+        guard generation == gen, !stopped else { return }
+        if index >= units.count { done(); return }
+
+        // 把从 index 起连续的所有已就绪音频一次性排进同一时间轴：无重启、无间隙、无逐字停顿
+        var buffers: [AVAudioPCMBuffer] = []
+        var next = index
+        while next < units.count, case .url(let url) = units[next] {
+            if let buf = pcmBuffer(for: url) { buffers.append(buf) }
+            next += 1
+        }
+        if !buffers.isEmpty {
+            playBuffers(buffers, gen: gen) { [weak self] in
+                self?.playUnits(units, index: next, gen: gen, done: done)
+            }
+            return
+        }
+        if case .speech(let text) = units[index] {
+            playSpeech(text, gen: gen) { [weak self] in
+                guard let self else { return }
+                self.fallbackWork?.cancel()
+                self.fallbackWork = nil
+                self.currentOnFinish = nil
+                self.playUnits(units, index: index + 1, gen: gen, done: done)
+            }
+        } else {
+            playUnits(units, index: index + 1, gen: gen, done: done)
+        }
+    }
+
+    private func playBuffers(_ buffers: [AVAudioPCMBuffer], gen: Int, completion: @escaping () -> Void) {
+        startEngine()
+        player.stop()
+        for (idx, buf) in buffers.enumerated() {
+            let isLast = idx == buffers.count - 1
+            player.scheduleBuffer(buf, at: nil, options: [], completionHandler: { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self, self.generation == gen, !self.stopped else { return }
+                    if isLast { completion() }
+                }
+            })
+        }
+        player.play()
+    }
+
+    private func playSpeech(_ text: String, gen: Int, completion: @escaping () -> Void) {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+            ?? AVSpeechSynthesisVoice(language: "zh-Hans")
+        u.rate = 0.54
+        u.pitchMultiplier = 1.28
+        u.volume = 1.0
+        currentOnFinish = completion
+        synthesizer.speak(u)
+        fallbackWork?.cancel()
+        let expected = max(1.2, Double(text.count) * 0.28) + 2.0
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == gen, self.busy, let cb = self.currentOnFinish else { return }
+            self.currentOnFinish = nil
+            self.synthesizer.stopSpeaking(at: .immediate)
+            cb()
+        }
+        fallbackWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + expected, execute: work)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didFinish utterance: AVSpeechUtterance) {
         DispatchQueue.main.async {
-            guard self.generation == self.generationAtLastStart, self.busy else { return }
-            self.afterCurrent(nil)
+            guard self.generation == self.generationAtLastStart, self.busy,
+                  let cb = self.currentOnFinish else { return }
+            self.currentOnFinish = nil
+            self.fallbackWork?.cancel()
+            self.fallbackWork = nil
+            cb()
         }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didCancel utterance: AVSpeechUtterance) {
-        // 由 stop()/interrupt 主动取消时 generation 已变化，忽略；其余由超时兜底推进
+        // stop()/interrupt 主动取消时 generation 已变化，忽略；其余由超时兜底推进
+    }
+
+    /// MP3 → 24kHz mono PCM，解码结果缓存复用（首次解码后重播零开销）
+    private func pcmBuffer(for url: URL) -> AVAudioPCMBuffer? {
+        let key = url.lastPathComponent as NSString
+        if let cached = bufferCache.object(forKey: key) { return cached }
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        guard let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                            frameCapacity: AVAudioFrameCount(file.length)) else { return nil }
+        do { try file.read(into: source) } catch { return nil }
+        guard let buffer = Self.convert(source, to: outputFormat) else { return nil }
+        bufferCache.setObject(buffer, forKey: key)
+        return buffer
+    }
+
+    private static func convert(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if source.format.isEqual(format) { return source }
+        guard let converter = AVAudioConverter(from: source.format, to: format) else { return nil }
+        let ratio = format.sampleRate / source.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(source.frameLength) * ratio) + 1024
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        var fed = false
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, outStatus in
+            if fed { outStatus.pointee = .endOfStream; return nil }
+            fed = true
+            outStatus.pointee = .haveData
+            return source
+        }
+        return (status == .haveData || status == .endOfStream) ? out : nil
     }
 
     // MARK: - 文本规范化与神经语音切分
@@ -248,14 +342,43 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
         s = s.replacingOccurrences(of: "[native] ", with: "通过原生通道，")
         s = s.replacingOccurrences(of: "°C", with: "摄氏度")
         s = s.replacingOccurrences(of: "℃", with: "摄氏度")
+        s = s.replacingOccurrences(of: " km/h", with: " 公里每小时")
         s = s.replacingOccurrences(of: " km", with: " 公里")
         s = s.replacingOccurrences(of: "KM", with: "公里")
         s = s.replacingOccurrences(of: " L)", with: " 升)")
         s = s.replacingOccurrences(of: " L，", with: " 升，")
         s = s.replacingOccurrences(of: "L ", with: "升 ")
         s = s.replacingOccurrences(of: "V，", with: "伏，")
+        // 数字紧跟单位时改为中文读法，避免 Edge 把 "13.4V" 逐字符生硬拼读
+        s = replaceUnitAfterDigit(s)
         s = s.replacingOccurrences(of: "·", with: "，")
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "13.4V" → "13.4伏"、"7L" → "7升"、"245km" → "245公里"
+    private static func replaceUnitAfterDigit(_ s: String) -> String {
+        let chars = Array(s)
+        var out: [Character] = []
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            out.append(c)
+            if c.isNumber, i + 1 < chars.count {
+                let next = chars[i + 1]
+                let following = i + 2 < chars.count ? String(chars[i + 2...]) : ""
+                if next == "V" || next == "v" {
+                    out.append("伏"); i += 2; continue
+                }
+                if next == "L" || next == "l" {
+                    out.append("升"); i += 2; continue
+                }
+                if (next == "k" || next == "K") && following.hasPrefix("m") {
+                    out.append("公里"); i += 3; continue
+                }
+            }
+            i += 1
+        }
+        return String(out)
     }
 
     /// 与生成脚本 normalize() 完全一致的匹配键
@@ -282,7 +405,7 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
         return s
     }
 
-    /// 贪心最长匹配：把任意文案拆为同音色神经语音片段；未覆盖部分降级 TTS
+    /// 整段合并切分：仅完整长短语走本地 mp3；数字、字母、单位与短词合并为一次在线神经合成
     private static func plan(
         _ raw: String, index: [String: String], sortedKeys: [String], maxLength: Int
     ) -> [Segment] {
@@ -294,62 +417,83 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
         var i = 0
 
         func flushResidual() {
-            let t = residual.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !t.isEmpty { out.append(.neuralOnline(t)) }
+            let t = readableForNeural(residual.trimmingCharacters(in: .whitespacesAndNewlines))
             residual = ""
+            guard !t.isEmpty else { return }
+            // 防止单次 SSML 过长，按 120 字切分（正常播报几乎不会触发）
+            var rest = t
+            while rest.count > 120 {
+                let end = rest.index(rest.startIndex, offsetBy: 120)
+                out.append(.neuralOnline(String(rest[..<end])))
+                rest = String(rest[end...])
+            }
+            if !rest.isEmpty { out.append(.neuralOnline(rest)) }
         }
 
         while i < chars.count {
-            // 1. 优先匹配完整短语（最长优先；纯数字短语交给数字分支，避免 "45.5" 被截断）
-            var matched: String? = nil
+            var matched: (sub: String, name: String)? = nil
             let upper = min(maxLength, chars.count - i)
-            if upper > 0 {
-                for len in stride(from: upper, through: 1, by: -1) {
+            if upper >= minRawPhraseLength {
+                for len in stride(from: upper, through: minRawPhraseLength, by: -1) {
                     let sub = String(chars[i..<(i + len)])
-                    guard let name = index[sub] else { continue }
-                    if sub.allSatisfy({ $0.isNumber }) && name.hasPrefix("num_") { continue }
-                    flushResidual()
-                    out.append(.raw(name))
-                    matched = sub
-                    i += len
+                    guard let name = index[sub], !name.hasPrefix("num_") else { continue }
+                    matched = (sub, name)
                     break
                 }
             }
-            if matched != nil { continue }
-
-            // 2. 数字串（含小数）→ 数字神经语音片段
-            if chars[i].isNumber {
-                var j = i
-                var num = ""
-                while j < chars.count, chars[j].isNumber || (chars[j] == "." && j + 1 < chars.count && chars[j + 1].isNumber) {
-                    num.append(chars[j])
-                    j += 1
-                }
-                var numSegs: [Segment] = []
-                let parts = num.split(separator: ".", omittingEmptySubsequences: false)
-                for (pi, part) in parts.enumerated() {
-                    if pi > 0 { numSegs.append(.raw("num_dot")) }
-                    if let intVal = Int(part), let name = index[String(intVal)] {
-                        numSegs.append(.raw(name))
-                    } else {
-                        for d in part {
-                            if let name = index[String(d)] { numSegs.append(.raw(name)) }
-                        }
-                    }
-                }
-                if !numSegs.isEmpty {
-                    flushResidual()
-                    out.append(contentsOf: numSegs)
-                    i = j
-                    continue
-                }
+            if let m = matched {
+                flushResidual()
+                out.append(.raw(m.name))
+                i += m.sub.count
+                continue
             }
-
-            // 3. 未覆盖字符累计到兜底 TTS
+            // 数字 / 字母 / 短词不立刻切断，继续累积到同一个在线合成整段
             residual.append(chars[i])
             i += 1
         }
         flushResidual()
+        return out
+    }
+
+    /// 字母与数字交界补空格，让 Edge 把车牌 / 型号 / 电压逐字符清楚读出
+    private static func readableForNeural(_ s: String) -> String {
+        let chars = Array(s)
+        var out = ""
+        for (idx, ch) in chars.enumerated() {
+            if idx > 0 {
+                let prev = chars[idx - 1]
+                let boundary = (prev.isLetter && ch.isNumber)
+                    || (prev.isNumber && ch.isLetter)
+                    || (prev.isASCII && prev.isLetter && ch.isASCII && !ch.isLetter && !ch.isNumber
+                        && ch != "." && ch != " ")
+                if boundary { out.append(" ") }
+            }
+            out.append(ch)
+        }
+        return out
+    }
+
+    /// 离线兜底：从本地同音色短语库尽力拼装（连续 PCM 排程，不会逐字缓冲卡顿）
+    private static func localFallbackNames(_ text: String, index: [String: String],
+                                           sortedKeys: [String], maxLength: Int) -> [String] {
+        let key = normalizedKey(speakable(text))
+        let chars = Array(key)
+        var out: [String] = []
+        var i = 0
+        while i < chars.count {
+            var matched = false
+            let upper = min(maxLength, chars.count - i)
+            for len in stride(from: upper, through: 1, by: -1) {
+                let sub = String(chars[i..<(i + len)])
+                guard let name = index[sub] else { continue }
+                if sub.allSatisfy({ $0.isNumber }) && name.hasPrefix("num_") && len > 3 { continue }
+                out.append(name)
+                i += len
+                matched = true
+                break
+            }
+            if !matched { i += 1 }
+        }
         return out
     }
 }

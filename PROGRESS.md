@@ -448,3 +448,15 @@
 - 版本 1.32.0(165) → 1.33.0(166)。
 - CI 构建：`52753402030` 首轮排队 5 分钟后直接编译通过（Archive + 导出 + 上传产物），无编译错误。
 - 交付 IPA：`/workspace/CarRemote-1.33.0-全播报同音色神经语音+库外在线合成-b326.ipa`（49,360,639 bytes；已核验 350 条短语、`voice_phrases.json`、`EdgeGECToken.js` 与 8 条原始神经语音全部入包）。
+
+## 2026-12-30 1.34.0 字母/数字播报卡顿根治 + 全局触控震动反馈
+- 用户反馈录屏：小羊首次汇报读到数字、字母时明显一顿一顿；要求增加触控震动反馈，并在「我的」新增开关与振动强度。
+- 卡顿根因（两条叠加）：
+  1) `plan()` 把每个数字拆为单字 `num_X` mp3，旧 `AVQueuePlayer` 每段 `removeAllItems + insert + play`，读一个数字就重启一次播放器并等缓冲；
+  2) 未命中短语库的字母与单位逐字符累计后立即 `flushResidual` 发起 `.neuralOnline` 在线合成，一个字母一次 WebSocket 往返。
+- 修复：
+  - `VoiceAnnouncementCenter.swift` 重写播放内核为 `AVAudioEngine + AVAudioPlayerNode`：所有片段解码为 24kHz mono PCM 并缓存，在同一时间轴 `scheduleBuffer` 连续排程，段间零间隙；`NeuralVoiceOnlineSynthesizer.prefetch()` 一次性并发前置合成所有未缓存在线段，缓存命中秒播。
+  - `plan()` 改为整段合并：仅长度 ≥5 的完整短语走本地 mp3；数字、字母、单位、短词全部并入同一个 `.neuralOnline` 整段一次合成（含字母/数字边界补空格、数字后单位转中文读法）；在线彻底失败时用本地同音色短语库兜底，不切系统女声。实测小羊首次汇报由约 20 段降为 2 段，任意含数字/字母文案降为 1~2 段。
+  - 新增 `HapticsManager.swift`：交换 `UIApplication.sendEvent(_:)` 拦截全 App 真实点按（按位移 <12pt、时长 <0.6s 过滤滑动/长按），120ms 节流，三档轻/标准/强，`ToastModifier` 按成功/失败追加通知震动；`CarRemoteApp.init()` 安装。
+  - `AppSettings` 新增 `hapticsEnabled`（默认开）与 `hapticsIntensity`（0.35/0.70/1.00），兼容旧存档缺省解码；「我的」新增「触控震动反馈」开关与「振动强度」三档即时预览。
+- 版本 1.33.0(166) → 1.34.0(167)。
