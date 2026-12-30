@@ -238,13 +238,17 @@ final class DashboardViewModel: ObservableObject {
             }
             let hint: String
             switch command {
-            case .unlock:      hint = "请留意车辆灯光或解锁提示音"
-            case .lock:        hint = "请确认车门已落锁"
-            case .startEngine: hint = "发动机即将启动，请注意周边安全"
-            case .stopEngine:  hint = "车辆将逐步熄火断电"
-            case .openTrunk:   hint = "请确认后备箱周围无障碍物"
-            case .findCar:     hint = "车辆会闪灯鸣笛，方便你定位"
-            default:           hint = "车机正在响应，请稍候片刻"
+            case .unlockDoor:      hint = "请留意车辆灯光或解锁提示音"
+            case .lockDoor:        hint = "请确认车门已落锁"
+            case .openEngine:      hint = "发动机即将启动，请注意周边安全"
+            case .closeEngine:     hint = "车辆将逐步熄火断电"
+            case .remoteSearchCar: hint = "车辆会闪灯鸣笛，方便你定位"
+            case .flashLight:      hint = "车灯正在闪烁提示"
+            case .whistle:         hint = "车辆会鸣笛回应你"
+            case .openWindow:      hint = "请留意车窗升降，注意安全"
+            case .closeWindow, .windowSlit, .closeDormer, .skyWindowLiftUp:
+                                   hint = "车窗天窗正在调整，请注意周围"
+            default:               hint = "车机正在响应，请稍候片刻"
             }
             return "✅ 「\(command.displayName)」指令已发送执行成功，\(hint)～"
         }
