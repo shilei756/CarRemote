@@ -431,3 +431,5 @@
 - **小羊 v3.3.1 对齐**：8 条 mp3 导入 `CarRemote/Resources/Voice/`；`MascotVoicePlayer` 队列（Raw + TTS）与 `MascotTipProvider.actionTip/openingReport` 按安卓逐字落地；首次汇报取实时车况胎压整体结论、油量升数、近 30 天最新行程里程/均速，播报不报天气，气泡两段接续 4.5s，点击小羊取消接续并停播。
 - **去掉本地车模与切换入口**：`SettingsView` 删除「车模引擎」开关；`CarModelStage` 正式版 `allowsLocalCarModel=false` 仅云端 three.js；`SharedStore.cloudCar3D` 固定 true 兼容旧存档；车皮文案同步。
 - 版本 1.30.0(163) → **1.31.0(164)**。
+- CI 构建：首轮 `52743186931` 编译报 6 处 `CarCommand` 枚举名错误（unlock/lock/startEngine/stopEngine/openTrunk/findCar → unlockDoor/lockDoor/openEngine/closeEngine/remoteSearchCar 等），已修；github.com git 连接超时改走 GitHub API 推送修复 `a304a514`；第 2 轮 `52745921257` 排队 15 分钟超时，自动重排第 3 轮 `52748394139` 成功（Archive + 导出 + 上传产物）。
+- 交付 IPA：`/workspace/CarRemote-1.31.0-全App语音文字播报+小羊神经语音+移除本地车模-b324.ipa`（`CarRemote-1.31.0-b324-20261230-1226-a304a51.ipa`，45,271,438 bytes，8 条 `lamb_voice_*.mp3` 已核验入包）。
