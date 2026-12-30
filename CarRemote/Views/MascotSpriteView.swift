@@ -206,8 +206,9 @@ enum MascotTipProvider {
         let textFollow = followList.isEmpty ? nil : (followList.joined(separator: "，") + "～")
 
         var voice: [MascotVoicePlayer.Segment] = [.raw("lamb_voice_intro")]
+        // 数值段同样用同音色神经语音短语库拼装，不再使用死板的系统 TTS
         let numbers = (headParts + tripParts).joined(separator: "，") + "咩～"
-        voice.append(.speech(numbers))
+        voice.append(contentsOf: VoiceAnnouncementCenter.plan(numbers))
         voice.append(.raw(tailRaw ?? "lamb_voice_mood"))
         return OpeningReport(text: text, textFollow: textFollow, voice: voice)
     }

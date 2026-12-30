@@ -433,3 +433,10 @@
 - 版本 1.30.0(163) → **1.31.0(164)**。
 - CI 构建：首轮 `52743186931` 编译报 6 处 `CarCommand` 枚举名错误（unlock/lock/startEngine/stopEngine/openTrunk/findCar → unlockDoor/lockDoor/openEngine/closeEngine/remoteSearchCar 等），已修；github.com git 连接超时改走 GitHub API 推送修复 `a304a514`；第 2 轮 `52745921257` 排队 15 分钟超时，自动重排第 3 轮 `52748394139` 成功（Archive + 导出 + 上传产物）。
 - 交付 IPA：`/workspace/CarRemote-1.31.0-全App语音文字播报+小羊神经语音+移除本地车模-b324.ipa`（`CarRemote-1.31.0-b324-20261230-1226-a304a51.ipa`，45,271,438 bytes，8 条 `lamb_voice_*.mp3` 已核验入包）。
+
+## 2026-12-30 1.32.0 全 App 播报统一为小羊同音色神经语音
+- 问题：用户反馈 1.31.0 后续新增的语音播报「太死板，和之前给的 8 条一点都不像」。根因是 8 条原始素材为 Edge TTS `zh-CN-XiaoxiaoNeural`（+10% 语速 / +30Hz 音调，48kbps/24kHz/mono）神经童声，而新增播报走了 iOS 系统 `AVSpeechSynthesizer` 默认女声，音色完全不同。
+- 方案：按完全相同的音色与参数批量生成 350 条播报短语 MP3（`CarRemote/Resources/Voice/`，含 16 指令 × 执行中/成功/失败、空调通道与温度档位、刷新/查询车况、车牌、车皮目录、卡密、360 全景/相册、小羊首次汇报数值段、0~120 数字、常见失败分句、20 款在线车皮名），并生成 `voice_phrases.json` 索引（5.6MB）。
+- `VoiceAnnouncementCenter.swift` 重写为神经语音短语引擎：文本规范化 → 贪心最长匹配分句 → 单一队列顺序播 MP3；仅服务端任意原始报错等未覆盖片段才降级系统 TTS。69 条真实播报文案验证 100% 命中神经语音、0 降级。
+- 小羊首次汇报的数值段也由 `.speech()` 改为 `VoiceAnnouncementCenter.plan()` 全神经语音；`MascotVoicePlayer` 统一委托给同一引擎，避免双队列叠音。
+- 版本 1.31.0(164) → 1.32.0(165)。
