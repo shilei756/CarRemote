@@ -1,0 +1,22 @@
+<!-- ============================================================
+     CarRemote Web · 车旁小羊精灵
+     需要插入两处：
+     1) </body> 之前、<script src="app.js"> 之前，加下面的 <div id="mascotLayer">
+     2) <head> 里（或 style.css）加 .mascot-layer 样式
+     ============================================================ -->
+
+<!-- ① 图层容器 -->
+<div id="mascotLayer" class="mascot-layer"></div>
+
+<!-- ② 样式（放 style.css 同样有效） -->
+<style>
+  .mascot-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;   /* 不拦截滚动与点击 */
+    z-index: 60;
+  }
+</style>
+
+<!-- ③ 引入脚本（放在 app.js 之前或之后均可，CarMascot 是全局变量） -->
+<script src="mascot.js"></script>
