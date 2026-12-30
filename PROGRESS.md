@@ -480,3 +480,8 @@
 - 开屏首次汇报置顶春节祝福文字气泡 + 拜年动作 + 语音（受「开屏语音播报」开关控制）；跨过除夕 0 点 / 逐日切回前台时自动播报当日祝福。
 - `MascotSpriteView` 春节整套换装（精致版）：渐变红棉袄（金滚边、斜襟盘扣、胸前菱形金「福」斗方、下摆流苏、蓬松白毛领与白毛袖口、白毛边小红靴）+ 六瓣金线瓜皮帽（帽正、金绒球光芒）+ **左手金轴头「新春平安」春联卷轴** + **右手竹节竹竿与竹叶、三串饱满红金鞭炮与引线火花**；新增 `.coupletWave`（举对联拜年）与 `.firecrackerPop`（鞭炮噼啪+金花红纸屑）动作，并入天气轮播与无聊动作池。
 - 预览开关：`AppSettings.springPreviewEnabled`（默认关），「我的」页「春节装扮预览」仅对 `SpringFestivalEasterEgg.isPreviewOwner`（手机号 18595464954）显示并生效，方便节前真机验收春节服装与祝福语音；其他账号不显示入口且不生效，自动换装仍严格只在除夕~初七（每 60 秒核对农历，跨日自动撤装/换装）。
+
+### 1.35.0 构建交付（b52821153737）
+- 编译修复 5 处：`wingFlap` 恢复默认扇动初值、`CGFloat(-26) - CGFloat(s) * 0.5` 避免 Int/Double 混算、`CGContext.fillRect` 改为 `addRect + fillPath`、iOS 15 兼容农历闰月判定（改用 `DateFormatter` 农历月份名「闰」前缀，不依赖 iOS 17 的 `isLeapMonth`）。
+- 交付 IPA：`/workspace/CarRemote-1.35.0-小羊动作生态+语音播报开关-b52821153737.ipa`（49,950,777 bytes；1.35.0(168)，368 条 MP3 含 9 条春节祝福、`voice_phrases.json`、`EdgeGECToken.js`、`mascot_lamb.png` 全部入包）。
+- 同步更新全套源码包：`/workspace/CarRemote-1.35.0-小羊精灵动作与神经语音全套源码.zip`（422 文件，含精致版春节装扮、站主账号专属预览开关与效果预览图）。
