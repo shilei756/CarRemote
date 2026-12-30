@@ -1,4 +1,5 @@
 import UIKit
+import CarCore
 
 // MARK: - 触控震动反馈（「我的」可开关并调节强度）
 
@@ -50,8 +51,8 @@ final class HapticsManager {
 
     private var installed = false
     private var lastFireAt: TimeInterval = 0
-    private var touchStart: CGPoint?
-    private var touchStartedAt: TimeInterval = 0
+    fileprivate var touchStart: CGPoint?
+    fileprivate var touchStartedAt: TimeInterval = 0
     private var generators: [Int: UIImpactFeedbackGenerator] = [:]
     private let notificationGenerator = UINotificationFeedbackGenerator()
 

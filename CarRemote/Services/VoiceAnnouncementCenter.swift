@@ -358,27 +358,27 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
     /// "13.4V" → "13.4伏"、"7L" → "7升"、"245km" → "245公里"
     private static func replaceUnitAfterDigit(_ s: String) -> String {
         let chars = Array(s)
-        var out: [Character] = []
+        var out: [String] = []
         var i = 0
         while i < chars.count {
             let c = chars[i]
-            out.append(c)
+            out.append(String(c))
             if c.isNumber, i + 1 < chars.count {
                 let next = chars[i + 1]
-                let following = i + 2 < chars.count ? String(chars[i + 2...]) : ""
+                let following: Character? = i + 2 < chars.count ? chars[i + 2] : nil
                 if next == "V" || next == "v" {
                     out.append("伏"); i += 2; continue
                 }
                 if next == "L" || next == "l" {
                     out.append("升"); i += 2; continue
                 }
-                if (next == "k" || next == "K") && following.hasPrefix("m") {
+                if (next == "k" || next == "K") && following == "m" {
                     out.append("公里"); i += 3; continue
                 }
             }
             i += 1
         }
-        return String(out)
+        return out.joined()
     }
 
     /// 与生成脚本 normalize() 完全一致的匹配键
