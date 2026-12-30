@@ -460,3 +460,6 @@
   - 新增 `HapticsManager.swift`：交换 `UIApplication.sendEvent(_:)` 拦截全 App 真实点按（按位移 <12pt、时长 <0.6s 过滤滑动/长按），120ms 节流，三档轻/标准/强，`ToastModifier` 按成功/失败追加通知震动；`CarRemoteApp.init()` 安装。
   - `AppSettings` 新增 `hapticsEnabled`（默认开）与 `hapticsIntensity`（0.35/0.70/1.00），兼容旧存档缺省解码；「我的」新增「触控震动反馈」开关与「振动强度」三档即时预览。
 - 版本 1.33.0(166) → 1.34.0(167)。
+- CI 构建：首轮 52758089650、次轮 52760633701 均排队 15 分钟超时；第 3 轮 52763193629 进入编译后报 4 处错误（`HapticsManager` 缺 `import CarCore`、`touchStart` private 访问级别、`replaceUnitAfterDigit` 数组切片与 `[Character]` 追加多字符字符串），已修复；第 4 轮 `52764816969` 首轮编译通过（Archive + 导出 + 上传产物）。
+- 交付 IPA：`/workspace/CarRemote-1.34.0-字母数字播报不卡顿+触控震动开关与强度-b52764816969.ipa`（49,659,758 bytes；已核验版本 1.34.0(167)、359 条 mp3、`voice_phrases.json`、`EdgeGECToken.js`、`mascot_lamb.png` 全部入包）。
+- 源码交付：`/workspace/CarRemote-小羊精灵与神经语音全套源码-含在线转换形象语音库.zip`（4,790,817 bytes，410 个文件；含 iOS 小羊精灵/播报中心/在线同音色合成/触控震动源码、形象原图、完整语音库与生成脚本、网页与安卓 v3.3.1 参考源码）。
