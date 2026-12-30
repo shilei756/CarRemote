@@ -446,3 +446,5 @@
 - 实现：把 Edge TTS v2 `Sec-MS-GEC` 令牌算法移植为 `Resources/Voice/EdgeGECToken.js`（JavaScriptCore 运行，已与 Python edge-tts 4 组时间戳逐字比对 MATCH），用 `URLSessionWebSocketTask` 按官方 SSML 协议（voice=`Microsoft Server Speech Text to Speech Voice (zh-CN, XiaoxiaoNeural)`、rate=+10%、pitch=+30Hz、audio-24khz-48kbitrate-mono-mp3）实时合成，SHA256 键缓存到 Caches/NeuralVoice。
 - `VoiceAnnouncementCenter.Segment` 新增 `.neuralOnline(String)`：短语库未命中的任意片段先查缓存、再联网合成，仅彻底断网/服务不可达才降级系统 TTS；全 App 与小羊汇报共用同一队列与音色。
 - 版本 1.32.0(165) → 1.33.0(166)。
+- CI 构建：`52753402030` 首轮排队 5 分钟后直接编译通过（Archive + 导出 + 上传产物），无编译错误。
+- 交付 IPA：`/workspace/CarRemote-1.33.0-全播报同音色神经语音+库外在线合成-b326.ipa`（49,360,639 bytes；已核验 350 条短语、`voice_phrases.json`、`EdgeGECToken.js` 与 8 条原始神经语音全部入包）。
