@@ -726,8 +726,8 @@ struct MascotSpriteView: UIViewRepresentable {
                 wingFlap = 3 + 4 * sin(elapsed * 3)
             case .sunnyStretch:
                 let stretch = min(1.0, elapsed / 0.9) * max(0.0, 1 - max(0, elapsed - 3.4) / 1.6)
-                scaleY = 1 + 0.13 * stretch
-                scaleX = 1 - 0.04 * stretch
+                scaleY = CGFloat(1 + 0.13 * stretch)
+                scaleX = CGFloat(1 - 0.04 * stretch)
                 tilt = sin(elapsed * 1.8) * 5
                 wingFlap = -24 + 8 * sin(elapsed * 4)
             case .foggyScarf:
@@ -749,7 +749,7 @@ struct MascotSpriteView: UIViewRepresentable {
             case .jumpJoy:
                 let j = abs(sin(elapsed * 6.5))
                 posY -= CGFloat(j * 24)
-                scaleY = 1 + 0.08 * j
+                scaleY = CGFloat(1 + 0.08 * j)
                 wingFlap = -20 + 26 * sin(elapsed * 12)
             case .spin:
                 let c = cos(elapsed * 9)
@@ -787,8 +787,8 @@ struct MascotSpriteView: UIViewRepresentable {
             case .hop:
                 let h = abs(sin(elapsed * 4.5))
                 posY -= CGFloat(h * 14)
-                scaleY = 1 - (1 - h) * 0.06
-                scaleX = 1 + (1 - h) * 0.05
+                scaleY = CGFloat(1 - (1 - h) * 0.06)
+                scaleX = CGFloat(1 + (1 - h) * 0.05)
             case .bubble:
                 breath = 1 + 0.03 * sin(elapsed * 3)
                 wingFlap = 8 + 6 * sin(elapsed * 3)
@@ -877,7 +877,7 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.addEllipse(in: CGRect(x: -21, y: -1, width: 42, height: 38))
                 ctx.strokePath()
                 ctx.restoreGState()
-                for y in [10.0, 18.0, 26.0] {
+                for y in [CGFloat(10), CGFloat(18), CGFloat(26)] {
                     fillEllipse(ctx, cx: 0, cy: y, rx: 2.3, ry: 2.3, color: dark)
                 }
                 // 红围巾 + 胡萝卜鼻子
@@ -994,10 +994,10 @@ struct MascotSpriteView: UIViewRepresentable {
                 for k in 0..<3 {
                     let period: CFTimeInterval = 1.8
                     let p = ((elapsed + Double(k) * 0.6).truncatingRemainder(dividingBy: period)) / period
-                    let alpha = (1 - p) * 0.62
-                    let r = 3 + p * 8
-                    let ox = curX + 12 + p * 24
-                    let oy = curY - 3 - p * 13 + CGFloat(sin(p * 6 + Double(k)) * 2)
+                    let alpha = CGFloat((1 - p) * 0.62)
+                    let r: CGFloat = CGFloat(3 + p * 8)
+                    let ox = curX + CGFloat(12 + p * 24)
+                    let oy = curY - CGFloat(3 + p * 13) + CGFloat(sin(p * 6 + Double(k)) * 2)
                     ctx.saveGState()
                     ctx.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
                     ctx.addArc(center: CGPoint(x: ox, y: oy), radius: r,
@@ -1010,9 +1010,9 @@ struct MascotSpriteView: UIViewRepresentable {
                 // 左右交替抛出雪球（抛物线）+ 命中雪花飞溅
                 let side: CGFloat = sin(elapsed * 5.5) >= 0 ? 1 : -1
                 let p = (elapsed.truncatingRemainder(dividingBy: 0.9)) / 0.9
-                let sx = curX + side * (16 + p * 62)
-                let sy = curY - 4 - CGFloat(sin(p * .pi) * 28)
-                let r: CGFloat = 4.5 - p * 1.2
+                let sx = curX + side * CGFloat(16 + p * 62)
+                let sy = curY - CGFloat(4 + sin(p * .pi) * 28)
+                let r: CGFloat = CGFloat(4.5 - p * 1.2)
                 ctx.saveGState()
                 ctx.setFillColor(UIColor.white.withAlphaComponent(0.95 - p * 0.3).cgColor)
                 ctx.setStrokeColor(UIColor(red: 0.72, green: 0.85, blue: 0.96, alpha: 0.9).cgColor)
@@ -1022,8 +1022,8 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.drawPath(using: .fillStroke)
                 // 对面飞来的雪球
                 let q = ((elapsed + 0.45).truncatingRemainder(dividingBy: 0.9)) / 0.9
-                let ex = curX - side * (70 - q * 56)
-                let ey = curY - 8 - CGFloat(sin(q * .pi) * 22)
+                let ex = curX - side * CGFloat(70 - q * 56)
+                let ey = curY - CGFloat(8 + sin(q * .pi) * 22)
                 ctx.setFillColor(UIColor.white.withAlphaComponent(0.9).cgColor)
                 ctx.addArc(center: CGPoint(x: ex, y: ey), radius: 3.8,
                            startAngle: 0, endAngle: .pi * 2, clockwise: false)
@@ -1112,7 +1112,7 @@ struct MascotSpriteView: UIViewRepresentable {
                     let p = ((elapsed + Double(k) * 1.1).truncatingRemainder(dividingBy: 2.2)) / 2.2
                     let hx = curX + CGFloat(sin(p * 5 + Double(k)) * 12 + (k == 0 ? -16 : 16))
                     let hy = curY - lambH * 0.45 - CGFloat(p * 34)
-                    drawHeart(ctx, cx: hx, cy: hy, size: 6 + p * 3,
+                    drawHeart(ctx, cx: hx, cy: hy, size: CGFloat(6 + p * 3),
                               color: UIColor(red: 1, green: 0.42, blue: 0.56, alpha: 0.9),
                               alpha: CGFloat(1 - p))
                 }
@@ -1120,13 +1120,13 @@ struct MascotSpriteView: UIViewRepresentable {
             case .sleepyYawn:
                 for k in 0..<3 {
                     let p = ((elapsed + Double(k) * 0.8).truncatingRemainder(dividingBy: 2.4)) / 2.4
-                    let zx = curX + 16 + p * 16
-                    let zy = curY - lambH * 0.42 - p * 30
+                    let zx = curX + CGFloat(16 + p * 16)
+                    let zy = curY - lambH * 0.42 - CGFloat(p * 30)
                     let font = UIFont.systemFont(ofSize: CGFloat(9 + k * 3), weight: .bold)
                     NSString(string: "Z").draw(
                         at: CGPoint(x: zx, y: zy),
                         withAttributes: [.font: font,
-                                         .foregroundColor: UIColor(red: 0.45, green: 0.62, blue: 0.86, alpha: 1 - p)])
+                                         .foregroundColor: UIColor(red: 0.45, green: 0.62, blue: 0.86, alpha: CGFloat(1 - p))])
                 }
 
             case .jumpJoy, .cheer, .sunnyStretch, .greeting:
@@ -1138,7 +1138,7 @@ struct MascotSpriteView: UIViewRepresentable {
                     drawStar(ctx, cx: sx, cy: sy,
                              radius: action == .sunnyStretch ? 4.2 : 3.2,
                              color: UIColor(red: 1, green: 0.84, blue: 0.30,
-                                            alpha: 0.45 + 0.45 * abs(sin(elapsed * 3 + Double(k)))))
+                                            alpha: CGFloat(0.45 + 0.45 * abs(sin(elapsed * 3 + Double(k))))))
                 }
 
             case .facepalm:
@@ -1155,9 +1155,9 @@ struct MascotSpriteView: UIViewRepresentable {
                 ]
                 for k in 0..<3 {
                     let p = ((elapsed + Double(k) * 0.95).truncatingRemainder(dividingBy: 2.85)) / 2.85
-                    let r: CGFloat = 3.5 + p * 7
-                    let bx = curX + 12 + p * 34 + CGFloat(sin(p * 8 + Double(k)) * 3)
-                    let by = curY - 2 - p * 28
+                    let r: CGFloat = CGFloat(3.5 + p * 7)
+                    let bx = curX + CGFloat(12 + p * 34) + CGFloat(sin(p * 8 + Double(k)) * 3)
+                    let by = curY - CGFloat(2 + p * 28)
                     ctx.saveGState()
                     ctx.setFillColor(colors[k].withAlphaComponent(1 - p).cgColor)
                     ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.9 - p * 0.5).cgColor)
