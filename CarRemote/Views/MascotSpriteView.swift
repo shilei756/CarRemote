@@ -29,6 +29,8 @@ enum MascotAction: String, CaseIterable {
     case flutter         // 无聊：扑棱翅膀
     case hop             // 无聊：原地小跳
     case bubble          // 无聊：吹泡泡
+    case firecrackerPop  // 春节：放鞭炮捂耳朵
+    case coupletWave     // 春节：举对联拜年
 
     var duration: CFTimeInterval {
         switch self {
@@ -54,12 +56,15 @@ enum MascotAction: String, CaseIterable {
         case .flutter:        return 2.4
         case .hop:            return 2.4
         case .bubble:         return 3.0
+        case .firecrackerPop: return 3.2
+        case .coupletWave:    return 3.0
         }
     }
 
     /// 无聊 / 间隙时的原地自娱动作池（不弹气泡、不发声，纯可爱小动作）
     static let boredomPool: [MascotAction] = [
-        .spin, .headTilt, .lookAround, .flutter, .hop, .bubble, .sleepyYawn
+        .spin, .headTilt, .lookAround, .flutter, .hop, .bubble, .sleepyYawn,
+        .firecrackerPop, .coupletWave
     ]
 
     /// 戳它 / 晃动时附带的气泡文案（天气动作保持原有车况气泡，不频繁打扰）
@@ -238,9 +243,12 @@ enum MascotTipProvider {
         let text: String
         let textFollow: String?
         let voice: [MascotVoicePlayer.Segment]
+        /// 1.35.0 春节彩蛋祝福（除夕~初七，命中本地同音色语音库）
+        let holiday: SpringFestivalEasterEgg.DayInfo?
     }
 
-    static func openingReport(status s: CarStatus?, lastTrip: TripRecord?, tankCapacityL: Double) -> OpeningReport {
+    static func openingReport(status s: CarStatus?, lastTrip: TripRecord?, tankCapacityL: Double,
+                              holiday: SpringFestivalEasterEgg.DayInfo? = SpringFestivalEasterEgg.current()) -> OpeningReport {
         var headParts: [String] = []
         var tripParts: [String] = []
         var textExtra: [String] = []
@@ -298,11 +306,15 @@ enum MascotTipProvider {
         let textFollow = followList.isEmpty ? nil : (followList.joined(separator: "，") + "～")
 
         var voice: [MascotVoicePlayer.Segment] = [.raw("lamb_voice_intro")]
+        if let holiday {
+            // 春节祝福置顶：整段命中本地同音色 MP3，零延迟且与原有小羊音色完全一致
+            voice.append(.raw(holiday.voiceName))
+        }
         // 数值段同样用同音色神经语音短语库拼装，不再使用死板的系统 TTS
         let numbers = (headParts + tripParts).joined(separator: "，") + "咩～"
         voice.append(contentsOf: VoiceAnnouncementCenter.plan(numbers))
         voice.append(.raw(tailRaw ?? "lamb_voice_mood"))
-        return OpeningReport(text: text, textFollow: textFollow, voice: voice)
+        return OpeningReport(text: text, textFollow: textFollow, voice: voice, holiday: holiday)
     }
 }
 
@@ -391,6 +403,8 @@ struct MascotSpriteView: UIViewRepresentable {
         private var nextAmbientAt: CFTimeInterval = 0
         private var ambientIndex = 0
         private var lastPokeAction: MascotAction?
+        private var springFestival = SpringFestivalEasterEgg.current()
+        private var lastHolidayTag: String? = SpringFestivalEasterEgg.current()?.tag
         private let motionManager = CMMotionManager()
         private var lastShakeAt: CFTimeInterval = 0
 
@@ -445,6 +459,15 @@ struct MascotSpriteView: UIViewRepresentable {
         }
         @objc private func appWillEnterForeground() {
             displayLink?.isPaused = false
+            let nowHoliday = SpringFestivalEasterEgg.current()
+            springFestival = nowHoliday != nil
+            // 跨过除夕 0 点 / 逐日进入初一~初七时，切回前台主动送当日祝福
+            if let nowHoliday, nowHoliday.tag != lastHolidayTag {
+                lastHolidayTag = nowHoliday.tag
+                setTip(nowHoliday.greeting)
+                trigger(.firecrackerPop)
+                VoiceAnnouncementCenter.shared.speak(nowHoliday.greeting, category: .opening)
+            }
             startShakeDetection()
         }
 
@@ -457,14 +480,28 @@ struct MascotSpriteView: UIViewRepresentable {
         @objc private func onOpeningReport(_ note: Notification) {
             guard let report = note.userInfo?["report"] as? MascotTipProvider.OpeningReport else { return }
             cancelFollow()
-            setTip(report.text)
-            trigger(.greeting)
+            let holidayDelay: CFTimeInterval = report.holiday == nil ? 0 : 4.2
+            if let holiday = report.holiday {
+                lastHolidayTag = holiday.tag
+                setTip(holiday.greeting)
+                trigger(.coupletWave)
+            } else {
+                setTip(report.text)
+                trigger(.greeting)
+            }
+            if holidayDelay > 0 {
+                let work = DispatchWorkItem { [weak self] in
+                    self?.setTip(report.text)
+                }
+                followWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + holidayDelay, execute: work)
+            }
             if let follow = report.textFollow, !follow.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
                     self?.setTip(follow)
                 }
                 followWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + holidayDelay + 4.5, execute: work)
             }
             MascotVoicePlayer.enqueue(report.voice, category: .opening)
         }
@@ -520,7 +557,11 @@ struct MascotSpriteView: UIViewRepresentable {
         // MARK: - 1.35.0 动作调度（天气环境 / 晃动 / 戳戳 / 控车反馈）
 
         private var ambientPool: [MascotAction] {
-            MascotAction.ambientPool(weather: weather, outsideTempC: status?.vehicleTempC)
+            var pool = MascotAction.ambientPool(weather: weather, outsideTempC: status?.vehicleTempC)
+            if springFestival {
+                pool = [.coupletWave, .firecrackerPop] + pool
+            }
+            return pool
         }
 
         /// 天气或车外温度变化后立即切换天气标志动作；
@@ -538,7 +579,11 @@ struct MascotSpriteView: UIViewRepresentable {
                 setNeedsDisplay()
                 return
             }
-            if Bool.random(), let bored = MascotAction.boredomPool.randomElement() {
+            var boredPool = MascotAction.boredomPool
+            if !springFestival {
+                boredPool.removeAll { $0 == .firecrackerPop || $0 == .coupletWave }
+            }
+            if Bool.random(), let bored = boredPool.randomElement() {
                 activeAction = bored
                 actionStartedAt = now
                 nextAmbientAt = now + bored.duration + 0.8
@@ -792,6 +837,16 @@ struct MascotSpriteView: UIViewRepresentable {
             case .bubble:
                 breath = 1 + 0.03 * sin(elapsed * 3)
                 wingFlap = 8 + 6 * sin(elapsed * 3)
+            case .firecrackerPop:
+                let pop = sin(elapsed * 12)
+                tilt = pop * 7
+                posY -= CGFloat(abs(sin(elapsed * 6)) * 5)
+                breath = 1 + 0.025 * pop
+                wingFlap = -14 + 12 * pop
+            case .coupletWave:
+                tilt = sin(elapsed * 3.5) * 9
+                posY -= CGFloat(abs(sin(elapsed * 3.5)) * 4)
+                wingFlap = -28 + 14 * sin(elapsed * 6)
             }
             curX = posX
             curY = posY
@@ -828,6 +883,9 @@ struct MascotSpriteView: UIViewRepresentable {
             ctx.scaleBy(x: CGFloat(breath) * scaleX, y: CGFloat(breath) * scaleY)
             lamb.draw(in: CGRect(x: -lambW / 2, y: -lambH / 2, width: lambW, height: lambH))
             drawActionOnBody(ctx, action: act, elapsed: elapsed)
+            if springFestival && act != .snowmanCos {
+                drawSpringCostume(ctx, action: act, elapsed: elapsed)
+            }
             ctx.restoreGState()
 
             // 3.5 动作道具与粒子（伞、哈气、雪球、金星、爱心、Zzz 等）
@@ -967,6 +1025,13 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.strokePath()
                 ctx.restoreGState()
 
+            case .firecrackerPop:
+                // 鞭炮响时捂住小耳朵
+                drawPaw(ctx, x: -17, y: -9, angle: -32)
+                drawPaw(ctx, x: 17, y: -9, angle: 32)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: dark)
+
             case .snowballFight:
                 let throwDir = sin(elapsed * 5.5) >= 0 ? CGFloat(1) : CGFloat(-1)
                 drawPaw(ctx, x: 14 * throwDir, y: 6, angle: 25 * throwDir)
@@ -975,13 +1040,122 @@ struct MascotSpriteView: UIViewRepresentable {
                 drawSmileEyes(ctx, color: dark)
 
             case .cheer, .jumpJoy, .greeting, .sunnyStretch, .spin, .heart,
-                 .headTilt, .lookAround, .flutter, .hop, .bubble:
+                 .headTilt, .lookAround, .flutter, .hop, .bubble, .coupletWave:
                 drawBlush(ctx, color: blush)
                 drawSmileEyes(ctx, color: dark)
 
             case .idle:
                 break
             }
+        }
+
+        // MARK: - 1.35.0 春节彩蛋装扮：红棉袄 + 瓜皮帽 + 左手对联 + 右手竹竿鞭炮
+
+        private func drawSpringCostume(_ ctx: CGContext, action: MascotAction,
+                                       elapsed: CFTimeInterval) {
+            let red = UIColor(red: 0.86, green: 0.13, blue: 0.16, alpha: 1)
+            let deepRed = UIColor(red: 0.68, green: 0.08, blue: 0.11, alpha: 1)
+            let gold = UIColor(red: 0.99, green: 0.82, blue: 0.32, alpha: 1)
+            let wave = action == .coupletWave ? CGFloat(sin(elapsed * 4) * 4) : 0
+
+            // 1. 红棉袄 + 白毛领 + 金色盘扣与下摆
+            ctx.saveGState()
+            let coat = CGMutablePath()
+            coat.move(to: CGPoint(x: -15, y: 2))
+            coat.addQuadCurve(to: CGPoint(x: -18, y: 24), control: CGPoint(x: -21, y: 13))
+            coat.addQuadCurve(to: CGPoint(x: 18, y: 24), control: CGPoint(x: 0, y: 32))
+            coat.addQuadCurve(to: CGPoint(x: 15, y: 2), control: CGPoint(x: 21, y: 13))
+            coat.closeSubpath()
+            ctx.setFillColor(red.cgColor)
+            ctx.setStrokeColor(deepRed.cgColor)
+            ctx.setLineWidth(1)
+            ctx.addPath(coat)
+            ctx.drawPath(using: .fillStroke)
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1.4)
+            ctx.move(to: CGPoint(x: -16, y: 23))
+            ctx.addQuadCurve(to: CGPoint(x: 16, y: 23), control: CGPoint(x: 0, y: 29))
+            ctx.strokePath()
+            let collar = CGPath(roundedRect: CGRect(x: -16, y: -1, width: 32, height: 7),
+                                cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)
+            ctx.setFillColor(UIColor(red: 1, green: 0.98, blue: 0.94, alpha: 1).cgColor)
+            ctx.addPath(collar)
+            ctx.fillPath()
+            for y in [CGFloat(9), CGFloat(15), CGFloat(21)] {
+                fillEllipse(ctx, cx: 0, cy: y, rx: 1.8, ry: 1.8, color: gold)
+            }
+            // 2. 红色瓜皮帽 + 金绒球
+            let hat = CGMutablePath()
+            hat.move(to: CGPoint(x: -13, y: -23))
+            hat.addQuadCurve(to: CGPoint(x: 13, y: -23), control: CGPoint(x: 0, y: -38))
+            hat.closeSubpath()
+            ctx.setFillColor(red.cgColor)
+            ctx.addPath(hat)
+            ctx.fillPath()
+            ctx.fillRect(CGRect(x: -15, y: -25, width: 30, height: 4))
+            ctx.setFillColor(gold.cgColor)
+            ctx.addEllipse(in: CGRect(x: -2.5, y: -41, width: 5, height: 5))
+            ctx.fillPath()
+            ctx.restoreGState()
+
+            // 3. 左手：红纸金字对联（竖排「新春平安」）
+            ctx.saveGState()
+            ctx.translateBy(x: -31 + wave, y: 4)
+            ctx.rotate(by: (-8 + wave * 1.5) * .pi / 180)
+            ctx.setFillColor(red.cgColor)
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1)
+            let strip = CGPath(roundedRect: CGRect(x: -5, y: -24, width: 10, height: 44),
+                               cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+            ctx.addPath(strip)
+            ctx.drawPath(using: .fillStroke)
+            let glyphs = ["新", "春", "平", "安"]
+            for (i, g) in glyphs.enumerated() {
+                NSString(string: g).draw(in: CGRect(x: -4, y: -21 + CGFloat(i) * 10, width: 8, height: 9),
+                                         withAttributes: [.font: UIFont.boldSystemFont(ofSize: 6.5),
+                                                          .foregroundColor: gold])
+            }
+            drawPaw(ctx, x: 5, y: 6, angle: -20)
+            ctx.restoreGState()
+
+            // 4. 右手：竹竿 + 顶端绑一串鞭炮
+            ctx.saveGState()
+            ctx.translateBy(x: 30 - wave, y: 4)
+            ctx.rotate(by: (12 - wave * 1.5) * .pi / 180)
+            ctx.setStrokeColor(UIColor(red: 0.36, green: 0.62, blue: 0.28, alpha: 1).cgColor)
+            ctx.setLineWidth(2.4)
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: 0, y: 24))
+            ctx.addLine(to: CGPoint(x: 4, y: -26))
+            ctx.strokePath()
+            ctx.setStrokeColor(UIColor(red: 0.22, green: 0.44, blue: 0.18, alpha: 1).cgColor)
+            ctx.setLineWidth(1)
+            for by in [CGFloat(-14), CGFloat(-2), CGFloat(10)] {
+                let bx = 4 * (24 - by) / 50
+                ctx.move(to: CGPoint(x: bx - 2, y: by))
+                ctx.addLine(to: CGPoint(x: bx + 2, y: by))
+            }
+            ctx.strokePath()
+            ctx.setFillColor(red.cgColor)
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(0.8)
+            for i in 0..<4 {
+                let bx = CGFloat(6 + i * 3)
+                let by = CGFloat(-25 + i * 7)
+                let r = CGRect(x: bx - 2.6, y: by - 4, width: 5.2, height: 8)
+                let p = CGPath(roundedRect: r, cornerWidth: 1.2, cornerHeight: 1.2, transform: nil)
+                ctx.addPath(p)
+                ctx.drawPath(using: .fillStroke)
+            }
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1)
+            ctx.move(to: CGPoint(x: 4, y: -26))
+            ctx.addLine(to: CGPoint(x: 16, y: -28))
+            ctx.strokePath()
+            drawStar(ctx, cx: 18, cy: -29,
+                     radius: CGFloat(3.5 + abs(sin(elapsed * 10)) * 1.5), color: gold)
+            drawPaw(ctx, x: -4, y: 8, angle: 20)
+            ctx.restoreGState()
         }
 
         // MARK: - 1.35.0 动作：道具与粒子特效（画布坐标）
@@ -1176,6 +1350,32 @@ struct MascotSpriteView: UIViewRepresentable {
                     let fy = curY + CGFloat(p * 36 - 6)
                     fillEllipse(ctx, cx: fx, cy: fy, rx: 3, ry: 1.6,
                                 color: UIColor.white.withAlphaComponent(0.9 - p * 0.6))
+                }
+
+            case .firecrackerPop:
+                // 鞭炮噼啪：金色火花 + 红纸屑四散
+                for k in 0..<6 {
+                    let p = (elapsed.truncatingRemainder(dividingBy: 0.8)) / 0.8
+                    let ang = Double(k) * (2 * .pi / 6) + elapsed
+                    let dist = CGFloat(p * 20)
+                    let fx = curX + 48 + CGFloat(cos(ang)) * dist
+                    let fy = curY - 26 + CGFloat(sin(ang)) * dist
+                    if k % 2 == 0 {
+                        drawStar(ctx, cx: fx, cy: fy, radius: 2.5,
+                                 color: UIColor(red: 1, green: 0.85, blue: 0.25, alpha: CGFloat(1 - p)))
+                    } else {
+                        fillEllipse(ctx, cx: fx, cy: fy, rx: 1.5, ry: 1.5,
+                                    color: UIColor(red: 0.90, green: 0.16, blue: 0.16, alpha: CGFloat(1 - p)))
+                    }
+                }
+
+            case .coupletWave:
+                for k in 0..<2 {
+                    let sx = curX + (k == 0 ? -38 : 38)
+                    let sy = curY - 22 + CGFloat(sin(elapsed * 4 + Double(k)) * 4)
+                    drawStar(ctx, cx: sx, cy: sy, radius: 2.8,
+                             color: UIColor(red: 1, green: 0.85, blue: 0.30,
+                                            alpha: CGFloat(0.5 + 0.45 * abs(sin(elapsed * 5 + Double(k))))))
                 }
 
             case .idle, .spin, .foggyScarf, .snowmanCos, .tummyHold,
