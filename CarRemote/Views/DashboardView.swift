@@ -339,7 +339,7 @@ struct DashboardView: View {
                 }
                 .compatHeight260Detent()
             }
-            .toast(viewModel.toast)
+            .toast(viewModel.toast, isCommand: true)
             .task {
                 await runOpeningReportIfNeeded()
             }

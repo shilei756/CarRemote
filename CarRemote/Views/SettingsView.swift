@@ -307,6 +307,25 @@ struct SettingsView: View {
                 hapticsIntensityRow
             }
             rowDivider
+            // 1.35.0 语音播报开关：总开关 + 开屏 / 控车 / 其他提示独立开关
+            toggleRow(symbol: "speaker.wave.2.fill", tint: Color.purple,
+                      title: "语音播报", subtitle: "小羊同音色神经语音，关掉后只保留文字提示",
+                      isOn: voiceEnabledBinding)
+            if settings.voiceEnabled {
+                rowDivider
+                toggleRow(symbol: "sun.and.horizon", tint: Color.purple,
+                          title: "开屏语音播报", subtitle: "打开 App 时播报胎压、油量与上次行程",
+                          isOn: openingVoiceBinding)
+                rowDivider
+                toggleRow(symbol: "car.front.waves.up", tint: Color.purple,
+                          title: "控车语音播报", subtitle: "指令执行中、成功与失败时用语音回报",
+                          isOn: commandVoiceBinding)
+                rowDivider
+                toggleRow(symbol: "bell.badge", tint: Color.purple,
+                          title: "其他提示语音", subtitle: "刷新车况、车牌、车皮、卡密与小羊互动",
+                          isOn: otherVoiceBinding)
+            }
+            rowDivider
             // 背景壁纸
             linkRow(symbol: "photo.fill", tint: Color.pink,
                     title: "背景壁纸", subtitle: "樱花花瓣 / 神兽主题换装") {
@@ -826,8 +845,36 @@ struct SettingsView: View {
         .accessibilityLabel("振动强度，当前\(current.title)")
     }
 
+    /// 1.35.0 语音总开关：关闭时立刻停止正在播报的内容
+    private var voiceEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { settings.voiceEnabled },
+            set: { enabled in
+                settings.voiceEnabled = enabled
+                saveSettings()
+                if !enabled { MascotVoicePlayer.stop() }
+            }
+        )
+    }
+
+    private var openingVoiceBinding: Binding<Bool> {
+        Binding(get: { settings.openingVoiceEnabled },
+                set: { settings.openingVoiceEnabled = $0; saveSettings() })
+    }
+
+    private var commandVoiceBinding: Binding<Bool> {
+        Binding(get: { settings.commandVoiceEnabled },
+                set: { settings.commandVoiceEnabled = $0; saveSettings() })
+    }
+
+    private var otherVoiceBinding: Binding<Bool> {
+        Binding(get: { settings.otherVoiceEnabled },
+                set: { settings.otherVoiceEnabled = $0; saveSettings() })
+    }
+
     private func saveSettings() {
         SharedStore.saveSettings(settings)
+        NotificationCenter.default.post(name: .voiceSettingsDidChange, object: nil)
     }
 }
 

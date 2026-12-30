@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import CarCore
 
 // MARK: - v3.3.1 全 App「语音 + 文字」播报中心（全神经语音音色，1.34.0 连续无卡顿引擎）
 
@@ -15,6 +16,26 @@ import UIKit
 final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
 
     static let shared = VoiceAnnouncementCenter()
+
+    /// 1.35.0 播报分类，对应「我的」里可独立开关的语音入口
+    enum AnnouncementCategory {
+        case opening   // 开屏首次车况汇报
+        case command   // 控车指令执行中 / 成功 / 失败
+        case general   // 刷新车况 / 车牌 / 车皮 / 卡密 / 全景等其他提示
+        case interaction // 戳小羊互动语音
+    }
+
+    /// 按当前设置判断该分类是否允许播报（每次读取最新存档，改开关立即生效）
+    static func isEnabled(_ category: AnnouncementCategory) -> Bool {
+        let s = SharedStore.loadSettings()
+        guard s.voiceEnabled else { return false }
+        switch category {
+        case .opening:     return s.openingVoiceEnabled
+        case .command:     return s.commandVoiceEnabled
+        case .general:     return s.otherVoiceEnabled
+        case .interaction: return s.otherVoiceEnabled
+        }
+    }
 
     enum Segment {
         case raw(String)           // 本地预生成同音色 mp3 文件名
@@ -72,11 +93,16 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
             self, selector: #selector(stopForBackground),
             name: UIApplication.willResignActiveNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(onVoiceSettingsChanged),
+            name: .voiceSettingsDidChange, object: nil
+        )
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
     @objc private func stopForBackground() { stop() }
+    @objc private func onVoiceSettingsChanged() { stop() }
 
     private func loadPhraseIndex() {
         guard let url = Bundle.main.url(forResource: "voice_phrases", withExtension: "json"),
@@ -92,13 +118,17 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
     // MARK: - 对外入口
 
     /// 任意界面文案 → 自动拆成同音色神经语音序列并播报。
-    func speak(_ rawText: String, interrupt: Bool = true, onFinish: (() -> Void)? = nil) {
+    func speak(_ rawText: String, category: AnnouncementCategory = .general,
+               interrupt: Bool = true, onFinish: (() -> Void)? = nil) {
+        guard Self.isEnabled(category) else { onFinish?(); return }
         let segments = Self.plan(rawText, index: phraseIndex, sortedKeys: sortedKeys, maxLength: maxKeyLength)
-        speakSegments(segments, interrupt: interrupt, onFinish: onFinish)
+        speakSegments(segments, category: category, interrupt: interrupt, onFinish: onFinish)
     }
 
     /// 直接播报指定神经语音段序列（小羊首次汇报用：开场 mp3 → 数值神经语音 → 情绪尾句）。
-    func speakSegments(_ segments: [Segment], interrupt: Bool = true, onFinish: (() -> Void)? = nil) {
+    func speakSegments(_ segments: [Segment], category: AnnouncementCategory = .general,
+                       interrupt: Bool = true, onFinish: (() -> Void)? = nil) {
+        guard Self.isEnabled(category) else { onFinish?(); return }
         DispatchQueue.main.async {
             if interrupt {
                 self.generation += 1
@@ -502,9 +532,10 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
 
 enum MascotVoicePlayer {
     typealias Segment = VoiceAnnouncementCenter.Segment
+    typealias Category = VoiceAnnouncementCenter.AnnouncementCategory
 
-    static func enqueue(_ segments: [Segment]) {
-        VoiceAnnouncementCenter.shared.speakSegments(segments, interrupt: true)
+    static func enqueue(_ segments: [Segment], category: Category = .general) {
+        VoiceAnnouncementCenter.shared.speakSegments(segments, category: category, interrupt: true)
     }
 
     static func stop() {
@@ -512,10 +543,13 @@ enum MascotVoicePlayer {
     }
 }
 
-// MARK: - 小羊播报通知（由 DashboardView / ToastModifier 转发到小羊气泡）
+// MARK: - 小羊播报与语音设置通知（由 DashboardView / ToastModifier / SettingsView 发出）
 
 extension Notification.Name {
     static let mascotActionTip = Notification.Name("carremote.mascotActionTip")
     static let mascotOpeningReport = Notification.Name("carremote.mascotOpeningReport")
     static let mascotCancelReport = Notification.Name("carremote.mascotCancelReport")
+    static let voiceSettingsDidChange = Notification.Name("carremote.voiceSettingsDidChange")
+    /// userInfo: ["isError": Bool, "text": String]
+    static let mascotResultReaction = Notification.Name("carremote.mascotResultReaction")
 }

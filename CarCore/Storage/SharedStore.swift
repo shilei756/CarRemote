@@ -473,6 +473,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var hapticsEnabled: Bool
     /// 1.34.0 触控震动强度：0.35 轻 / 0.70 标准 / 1.00 强
     public var hapticsIntensity: Double
+    /// 1.35.0 语音播报总开关（默认开，「我的」里可一键静音全部播报）
+    public var voiceEnabled: Bool
+    /// 1.35.0 开屏首次汇报语音（默认开，关掉后仍显示文字气泡）
+    public var openingVoiceEnabled: Bool
+    /// 1.35.0 控车指令语音播报（默认开，含执行中/成功/失败）
+    public var commandVoiceEnabled: Bool
+    /// 1.35.0 其他提示语音（默认开，含刷新车况、车牌、车皮、卡密等）
+    public var otherVoiceEnabled: Bool
 
     /// 某指令是否已拆为独立玻璃个体
     public func isCommandDetached(_ command: CarCommand) -> Bool {
@@ -486,7 +494,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
              hiddenQuickCommands, hiddenMoreCommands, hiddenTools,
              tankCapacityL, car3DEnabled, uiScale, vehicleAlertEnabled,
              widgetGuardEnabled, compactStatusCard, detachedCommands,
-             showACModeOnHome, hapticsEnabled, hapticsIntensity
+             showACModeOnHome, hapticsEnabled, hapticsIntensity,
+             voiceEnabled, openingVoiceEnabled, commandVoiceEnabled, otherVoiceEnabled
     }
 
     public init(confirmGateCommands: Set<String>,
@@ -511,7 +520,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 detachedCommands: Set<String>? = nil,
                 showACModeOnHome: Bool = false,
                 hapticsEnabled: Bool = true,
-                hapticsIntensity: Double = 0.70) {
+                hapticsIntensity: Double = 0.70,
+                voiceEnabled: Bool = true,
+                openingVoiceEnabled: Bool = true,
+                commandVoiceEnabled: Bool = true,
+                otherVoiceEnabled: Bool = true) {
         self.confirmGateCommands = confirmGateCommands
         self.siriEnabledCommands = siriEnabledCommands
         self.siriMasterEnabled = siriMasterEnabled
@@ -535,6 +548,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.showACModeOnHome = showACModeOnHome
         self.hapticsEnabled = hapticsEnabled
         self.hapticsIntensity = hapticsIntensity
+        self.voiceEnabled = voiceEnabled
+        self.openingVoiceEnabled = openingVoiceEnabled
+        self.commandVoiceEnabled = commandVoiceEnabled
+        self.otherVoiceEnabled = otherVoiceEnabled
     }
 
     /// 旧数据兼容解码：新增字段缺省时给默认值，避免老用户设置丢失
@@ -575,6 +592,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showACModeOnHome = try container.decodeIfPresent(Bool.self, forKey: .showACModeOnHome) ?? false
         hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         hapticsIntensity = try container.decodeIfPresent(Double.self, forKey: .hapticsIntensity) ?? 0.70
+        voiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceEnabled) ?? true
+        openingVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .openingVoiceEnabled) ?? true
+        commandVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .commandVoiceEnabled) ?? true
+        otherVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .otherVoiceEnabled) ?? true
     }
 
     // MARK: 自定义顺序的解析（含补齐/过滤非法值，保证渲染永远有内容）

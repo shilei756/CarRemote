@@ -1,8 +1,100 @@
 import SwiftUI
 import UIKit
+import CoreMotion
 import CarCore
 
-// MARK: - 1.30.0 车旁小羊精灵（与安卓 v3.2.2 逐参数对齐）
+// MARK: - 1.35.0 小羊动作库
+
+/// 动作分三类：天气环境、体感/传感器、互动反馈；每个动作都有独立时长与趣味气泡。
+enum MascotAction: String, CaseIterable {
+    case idle
+    case greeting        // 开屏挥手欢迎
+    case shiverCold      // 天冷：哈气 + 搓手 + 发抖
+    case snowballFight   // 下雪：左右打雪仗
+    case snowmanCos      // 下雪：cos 雪人
+    case umbrella        // 下雨：打伞躲雨
+    case sunnyStretch    // 晴天：伸懒腰晒太阳
+    case foggyScarf      // 阴/雾：缩脖子戴围巾
+    case dizzyStars      // 晃动手机：眼冒金星
+    case tummyHold       // 戳它：捂肚子笑
+    case giggle          // 戳它：害羞捂脸
+    case jumpJoy         // 戳它：开心蹦跳
+    case spin            // 戳它：转圈圈
+    case sleepyYawn      // 戳它：打哈欠犯困
+    case heart           // 戳它：比心
+    case cheer           // 控车成功：欢呼
+    case facepalm        // 控车失败：捂脸
+    case headTilt        // 无聊：歪头卖萌
+    case lookAround      // 无聊：左顾右盼
+    case flutter         // 无聊：扑棱翅膀
+    case hop             // 无聊：原地小跳
+    case bubble          // 无聊：吹泡泡
+
+    var duration: CFTimeInterval {
+        switch self {
+        case .idle:           return 0
+        case .greeting:       return 2.4
+        case .shiverCold:     return 6.5
+        case .snowballFight:  return 6.0
+        case .snowmanCos:     return 6.5
+        case .umbrella:       return 7.0
+        case .sunnyStretch:   return 5.5
+        case .foggyScarf:     return 5.5
+        case .dizzyStars:     return 3.0
+        case .tummyHold:      return 2.8
+        case .giggle:         return 2.6
+        case .jumpJoy:        return 2.4
+        case .spin:           return 2.4
+        case .sleepyYawn:     return 3.0
+        case .heart:          return 2.8
+        case .cheer:          return 1.9
+        case .facepalm:       return 1.9
+        case .headTilt:       return 2.6
+        case .lookAround:     return 2.8
+        case .flutter:        return 2.4
+        case .hop:            return 2.4
+        case .bubble:         return 3.0
+        }
+    }
+
+    /// 无聊 / 间隙时的原地自娱动作池（不弹气泡、不发声，纯可爱小动作）
+    static let boredomPool: [MascotAction] = [
+        .spin, .headTilt, .lookAround, .flutter, .hop, .bubble, .sleepyYawn
+    ]
+
+    /// 戳它 / 晃动时附带的气泡文案（天气动作保持原有车况气泡，不频繁打扰）
+    var tipText: String? {
+        switch self {
+        case .dizzyStars:    return "哎哟～晃得我眼冒金星啦咩～"
+        case .tummyHold:     return "哎呀～别戳我肚子，痒痒的咩～"
+        case .giggle:        return "嘿嘿，被你戳到啦，害羞～"
+        case .jumpJoy:       return "咩～好开心呀，再陪我玩会儿～"
+        case .spin:          return "看我转个圈圈给你看咩～"
+        case .sleepyYawn:    return "呼啊～有点困了呢，陪我歇歇～"
+        case .heart:         return "给你比个大大的心咩～"
+        default:             return nil
+        }
+    }
+
+    /// 当前天气 + 车外温度对应的环境动作池（冷天优先哈气搓手，雪天雪仗/雪人轮播）
+    static func ambientPool(weather: WeatherService.Kind, outsideTempC: Double?) -> [MascotAction] {
+        let isCold = (outsideTempC.map { $0 <= 12 } ?? false) || weather == .snow
+        switch weather {
+        case .snow:
+            return isCold ? [.snowballFight, .snowmanCos, .shiverCold] : [.snowballFight, .snowmanCos]
+        case .rain:
+            return isCold ? [.umbrella, .shiverCold] : [.umbrella]
+        case .clear:
+            return isCold ? [.shiverCold, .sunnyStretch] : [.sunnyStretch, .heart]
+        case .cloudy:
+            return isCold ? [.shiverCold, .foggyScarf] : [.foggyScarf, .sunnyStretch]
+        case .overcast, .fog:
+            return isCold ? [.shiverCold, .foggyScarf] : [.foggyScarf]
+        }
+    }
+}
+
+// MARK: - 1.30.0 车旁小羊精灵
 
 /// 气泡文案池：只取真实车况 / 天气数据，避开最近 3 条（与安卓 MascotTipProvider.kt 逐字一致）
 enum MascotTipProvider {
@@ -229,20 +321,24 @@ struct MascotSpriteView: UIViewRepresentable {
         v.weather = weather
         v.setTip(MascotTipProvider.nextTip(status: status, weather: weather))
         v.onTap = { [weak v] in
-            MascotVoicePlayer.stop()
-            v?.cancelFollow()
-            v?.showNextTip()
+            v?.pokeInteraction()
             onTap?()
         }
+        v.applyAmbient(immediate: true)
         v.start()
         return v
     }
 
     func updateUIView(_ v: MascotCanvas, context: Context) {
+        let weatherChanged = v.weather != weather
+        let tempChanged = v.status?.vehicleTempC != status?.vehicleTempC
         v.status = status
         v.weather = weather
         v.setPaused(paused)
         v.refreshThemeColors()
+        if weatherChanged || tempChanged {
+            v.applyAmbient(immediate: true)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -289,6 +385,15 @@ struct MascotSpriteView: UIViewRepresentable {
         var weather: WeatherService.Kind = .clear
         var onTap: (() -> Void)?
 
+        // 1.35.0 动作系统状态
+        private var activeAction: MascotAction = .idle
+        private var actionStartedAt: CFTimeInterval = 0
+        private var nextAmbientAt: CFTimeInterval = 0
+        private var ambientIndex = 0
+        private var lastPokeAction: MascotAction?
+        private let motionManager = CMMotionManager()
+        private var lastShakeAt: CFTimeInterval = 0
+
         func showNextTip() {
             setTip(MascotTipProvider.nextTip(status: status, weather: weather))
         }
@@ -319,20 +424,29 @@ struct MascotSpriteView: UIViewRepresentable {
                 self, selector: #selector(onCancelReport),
                 name: .mascotCancelReport, object: nil
             )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(onResultReaction(_:)),
+                name: .mascotResultReaction, object: nil
+            )
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
         deinit {
             NotificationCenter.default.removeObserver(self)
+            motionManager.stopAccelerometerUpdates()
             followWork?.cancel()
             MascotVoicePlayer.stop()
         }
 
         @objc private func appDidEnterBackground() {
             displayLink?.isPaused = true
+            motionManager.stopAccelerometerUpdates()
             cancelFollow()
             MascotVoicePlayer.stop()
         }
-        @objc private func appWillEnterForeground() { displayLink?.isPaused = false }
+        @objc private func appWillEnterForeground() {
+            displayLink?.isPaused = false
+            startShakeDetection()
+        }
 
         @objc private func onActionTip(_ note: Notification) {
             guard let text = note.userInfo?["text"] as? String, !text.isEmpty else { return }
@@ -344,6 +458,7 @@ struct MascotSpriteView: UIViewRepresentable {
             guard let report = note.userInfo?["report"] as? MascotTipProvider.OpeningReport else { return }
             cancelFollow()
             setTip(report.text)
+            trigger(.greeting)
             if let follow = report.textFollow, !follow.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
                     self?.setTip(follow)
@@ -351,7 +466,12 @@ struct MascotSpriteView: UIViewRepresentable {
                 followWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
             }
-            MascotVoicePlayer.enqueue(report.voice)
+            MascotVoicePlayer.enqueue(report.voice, category: .opening)
+        }
+
+        @objc private func onResultReaction(_ note: Notification) {
+            let isError = note.userInfo?["isError"] as? Bool ?? false
+            trigger(isError ? .facepalm : .cheer)
         }
 
         @objc private func onCancelReport() {
@@ -375,21 +495,100 @@ struct MascotSpriteView: UIViewRepresentable {
             guard displayLink == nil else { return }
             startMediaTime = CACurrentMediaTime()
             if bubbleShownAt == 0 { bubbleShownAt = startMediaTime }
+            if nextAmbientAt == 0 { nextAmbientAt = startMediaTime + 1.2 }
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
             if #available(iOS 15.0, *) { link.preferredFramesPerSecond = 60 }
             link.add(to: .main, forMode: .common)
             displayLink = link
+            startShakeDetection()
         }
 
         func stop() {
             displayLink?.invalidate()
             displayLink = nil
+            motionManager.stopAccelerometerUpdates()
             cancelFollow()
             MascotVoicePlayer.stop()
         }
 
         func setPaused(_ paused: Bool) {
             displayLink?.isPaused = paused
+            if paused { motionManager.stopAccelerometerUpdates() }
+            else { startShakeDetection() }
+        }
+
+        // MARK: - 1.35.0 动作调度（天气环境 / 晃动 / 戳戳 / 控车反馈）
+
+        private var ambientPool: [MascotAction] {
+            MascotAction.ambientPool(weather: weather, outsideTempC: status?.vehicleTempC)
+        }
+
+        /// 天气或车外温度变化后立即切换天气标志动作；
+        /// 之后轮播时穿插「无聊原地小动作」，让小羊一直活泼不呆板。
+        func applyAmbient(immediate: Bool) {
+            let pool = ambientPool
+            guard !pool.isEmpty else { return }
+            let now = CACurrentMediaTime()
+            if immediate {
+                ambientIndex = 0
+                let first = pool[0]
+                activeAction = first
+                actionStartedAt = now
+                nextAmbientAt = now + first.duration + 1.0
+                setNeedsDisplay()
+                return
+            }
+            if Bool.random(), let bored = MascotAction.boredomPool.randomElement() {
+                activeAction = bored
+                actionStartedAt = now
+                nextAmbientAt = now + bored.duration + 0.8
+            } else {
+                ambientIndex = (ambientIndex + 1) % pool.count
+                let next = pool[ambientIndex]
+                activeAction = next
+                actionStartedAt = now
+                nextAmbientAt = now + next.duration + 1.0
+            }
+            setNeedsDisplay()
+        }
+
+        /// 触发一次性动作，结束后自动回到天气环境动作
+        func trigger(_ action: MascotAction, showTip: Bool = false) {
+            let now = CACurrentMediaTime()
+            activeAction = action
+            actionStartedAt = now
+            nextAmbientAt = now + action.duration + 1.8
+            if showTip, let tip = action.tipText {
+                cancelFollow()
+                setTip(tip)
+                VoiceAnnouncementCenter.shared.speak(tip, category: .interaction)
+            }
+            setNeedsDisplay()
+        }
+
+        /// 戳小羊：随机互动动作，不连续重复同一个
+        func pokeInteraction() {
+            MascotVoicePlayer.stop()
+            cancelFollow()
+            let pool: [MascotAction] = [.tummyHold, .giggle, .jumpJoy, .spin, .sleepyYawn, .heart]
+            let candidates = pool.filter { $0 != lastPokeAction }
+            let picked = (candidates.isEmpty ? pool : candidates).randomElement() ?? .tummyHold
+            lastPokeAction = picked
+            trigger(picked, showTip: true)
+        }
+
+        /// 手机晃动 → 眼冒金星（加速度计无需授权，3 秒节流防连发）
+        private func startShakeDetection() {
+            guard motionManager.isAccelerometerAvailable, !motionManager.isAccelerometerActive else { return }
+            motionManager.accelerometerUpdateInterval = 0.08
+            motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+                guard let self, let a = data?.acceleration else { return }
+                let magnitude = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+                let now = CACurrentMediaTime()
+                guard magnitude > 1.75, now - self.lastShakeAt > 3.0 else { return }
+                self.lastShakeAt = now
+                self.trigger(.dizzyStars, showTip: true)
+            }
         }
 
         /// 每次打开 App 随机分配左侧或右侧安全区与飘动相位
@@ -472,6 +671,8 @@ struct MascotSpriteView: UIViewRepresentable {
         }
 
         @objc private func tick(_ link: CADisplayLink) {
+            let now = CACurrentMediaTime()
+            if now >= nextAmbientAt { applyAmbient(immediate: false) }
             setNeedsDisplay()
         }
 
@@ -494,11 +695,106 @@ struct MascotSpriteView: UIViewRepresentable {
                   bounds.width > 1, bounds.height > 1, let lamb else { return }
 
             let t = CACurrentMediaTime() - startMediaTime
-            curX = anchorX + CGFloat(sin(t * 0.46 + phase)) * driftX
-            curY = anchorY + CGFloat(sin(t * 1.15 + phase * 1.7)) * bobY
-            let tilt = sin(t * 0.46 + phase) * 5.5
-            let breath = 1 + 0.022 * sin(t * 2.3 + phase)
-            let flap = 12 + 22 * sin(t * 7.4 + phase)
+            let elapsed = CACurrentMediaTime() - actionStartedAt
+            let act = activeAction
+
+            var posX = anchorX + CGFloat(sin(t * 0.46 + phase)) * driftX
+            var posY = anchorY + CGFloat(sin(t * 1.15 + phase * 1.7)) * bobY
+            var tilt = sin(t * 0.46 + phase) * 5.5
+            var breath = 1 + 0.022 * sin(t * 2.3 + phase)
+            var scaleX: CGFloat = 1
+            var scaleY: CGFloat = 1
+            var wingFlap = flap
+
+            // 1.35.0 动作姿态驱动
+            switch act {
+            case .shiverCold:
+                posX += CGFloat(sin(elapsed * 28) * 1.8)
+                tilt += sin(elapsed * 24) * 2.6
+                breath *= 0.95
+                wingFlap = 4 + 6 * sin(elapsed * 18)
+            case .snowballFight:
+                posX += CGFloat(sin(elapsed * 5.5) * 9)
+                tilt += sin(elapsed * 5.5) * 9
+                wingFlap = 18 + 28 * sin(elapsed * 10)
+            case .snowmanCos:
+                breath *= 1.03
+                wingFlap = 8 + 10 * sin(elapsed * 4)
+            case .umbrella:
+                posY += 5
+                breath *= 0.92
+                wingFlap = 3 + 4 * sin(elapsed * 3)
+            case .sunnyStretch:
+                let stretch = min(1.0, elapsed / 0.9) * max(0.0, 1 - max(0, elapsed - 3.4) / 1.6)
+                scaleY = 1 + 0.13 * stretch
+                scaleX = 1 - 0.04 * stretch
+                tilt = sin(elapsed * 1.8) * 5
+                wingFlap = -24 + 8 * sin(elapsed * 4)
+            case .foggyScarf:
+                posY += 3
+                breath *= 0.96
+                wingFlap = 6 + 6 * sin(elapsed * 3)
+            case .dizzyStars:
+                tilt = sin(elapsed * 9) * 15
+                posX += CGFloat(sin(elapsed * 6) * 4)
+                wingFlap = 25 + 30 * sin(elapsed * 9)
+            case .tummyHold:
+                breath = 1 + 0.05 * sin(elapsed * 6)
+                tilt = sin(elapsed * 4) * 4
+                wingFlap = -10
+            case .giggle:
+                tilt = sin(elapsed * 8) * 8
+                breath *= 0.97
+                wingFlap = -18 + 10 * sin(elapsed * 8)
+            case .jumpJoy:
+                let j = abs(sin(elapsed * 6.5))
+                posY -= CGFloat(j * 24)
+                scaleY = 1 + 0.08 * j
+                wingFlap = -20 + 26 * sin(elapsed * 12)
+            case .spin:
+                let c = cos(elapsed * 9)
+                scaleX = c >= 0 ? max(0.16, c) : -max(0.16, -c)
+                wingFlap = 14 + 20 * sin(elapsed * 9)
+            case .sleepyYawn:
+                breath = 1 + 0.06 * sin(elapsed * 1.8)
+                tilt = sin(elapsed * 1.2) * 3
+                wingFlap = 4
+            case .heart:
+                posY -= CGFloat(abs(sin(elapsed * 3.2)) * 6)
+                wingFlap = -16 + 10 * sin(elapsed * 5)
+            case .cheer:
+                let j = abs(sin(elapsed * 8))
+                posY -= CGFloat(j * 12)
+                tilt = sin(elapsed * 8) * 6
+                wingFlap = -30 + 20 * sin(elapsed * 12)
+            case .facepalm:
+                tilt = -10 + sin(elapsed * 3) * 2
+                posY += 3
+                wingFlap = -10
+            case .idle, .greeting:
+                if act == .greeting { wingFlap = -22 + 26 * sin(elapsed * 8) }
+            case .headTilt:
+                tilt = 17 * sin(elapsed * 1.8)
+                wingFlap = 8 + 8 * sin(elapsed * 3)
+            case .lookAround:
+                posX += CGFloat(sin(elapsed * 2.2) * 7)
+                tilt = sin(elapsed * 2.2) * 10
+                wingFlap = 10 + 10 * sin(elapsed * 4)
+            case .flutter:
+                wingFlap = 12 + 46 * sin(elapsed * 14)
+                posY -= CGFloat(abs(sin(elapsed * 7)) * 5)
+                tilt = sin(elapsed * 7) * 4
+            case .hop:
+                let h = abs(sin(elapsed * 4.5))
+                posY -= CGFloat(h * 14)
+                scaleY = 1 - (1 - h) * 0.06
+                scaleX = 1 + (1 - h) * 0.05
+            case .bubble:
+                breath = 1 + 0.03 * sin(elapsed * 3)
+                wingFlap = 8 + 6 * sin(elapsed * 3)
+            }
+            curX = posX
+            curY = posY
 
             // 1. 淡青圆形柔光（半径 0.85 × 56 = 47.6pt）
             let haloR = lambW * 0.85
@@ -522,16 +818,20 @@ struct MascotSpriteView: UIViewRepresentable {
             }
 
             // 2. 双翼（代码绘制，左右对称扇动）
-            drawWing(ctx, pivotX: curX - lambW * 0.20, pivotY: curY - lambH * 0.06, dir: -1, flapDeg: flap)
-            drawWing(ctx, pivotX: curX + lambW * 0.20, pivotY: curY - lambH * 0.06, dir: 1, flapDeg: flap)
+            drawWing(ctx, pivotX: curX - lambW * 0.20, pivotY: curY - lambH * 0.06, dir: -1, flapDeg: wingFlap)
+            drawWing(ctx, pivotX: curX + lambW * 0.20, pivotY: curY - lambH * 0.06, dir: 1, flapDeg: wingFlap)
 
-            // 3. 小羊主体（呼吸缩放 + 轻微摇摆）
+            // 3. 小羊主体（呼吸缩放 + 动作姿态 + 装扮/表情）
             ctx.saveGState()
             ctx.translateBy(x: curX, y: curY)
             ctx.rotate(by: CGFloat(tilt * .pi / 180))
-            ctx.scaleBy(x: CGFloat(breath), y: CGFloat(breath))
+            ctx.scaleBy(x: CGFloat(breath) * scaleX, y: CGFloat(breath) * scaleY)
             lamb.draw(in: CGRect(x: -lambW / 2, y: -lambH / 2, width: lambW, height: lambH))
+            drawActionOnBody(ctx, action: act, elapsed: elapsed)
             ctx.restoreGState()
+
+            // 3.5 动作道具与粒子（伞、哈气、雪球、金星、爱心、Zzz 等）
+            drawActionEffects(ctx, action: act, elapsed: elapsed, t: t)
 
             // 4. 气泡（9 秒后淡出，淡出 700ms）
             let age = CACurrentMediaTime() - bubbleShownAt
@@ -542,6 +842,440 @@ struct MascotSpriteView: UIViewRepresentable {
             if bubbleAlpha > 0.01, let tipAttributed {
                 drawBubble(ctx, alpha: bubbleAlpha, text: tipAttributed)
             }
+        }
+
+        // MARK: - 1.35.0 动作：贴合小羊身体的装扮与表情（局部坐标，中心 0,0）
+
+        private func drawActionOnBody(_ ctx: CGContext, action: MascotAction, elapsed: CFTimeInterval) {
+            let blush = UIColor(red: 1, green: 0.62, blue: 0.70, alpha: 0.55)
+            let dark = UIColor(red: 0.22, green: 0.28, blue: 0.36, alpha: 1)
+
+            switch action {
+            case .shiverCold, .foggyScarf, .umbrella:
+                drawScarf(ctx, color: UIColor(red: 0.45, green: 0.78, blue: 0.92, alpha: 1))
+                if action == .shiverCold {
+                    let rub = CGFloat(sin(elapsed * 16) * 2.5)
+                    drawPaw(ctx, x: -7 + rub, y: 15 + rub * 0.4, angle: -12)
+                    drawPaw(ctx, x: 7 - rub, y: 15 - rub * 0.4, angle: 12)
+                    ctx.saveGState()
+                    ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.9).cgColor)
+                    ctx.setLineWidth(1.2)
+                    ctx.move(to: CGPoint(x: -1, y: 12))
+                    ctx.addLine(to: CGPoint(x: 1, y: 12))
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
+                drawSmileEyes(ctx, color: dark)
+
+            case .snowmanCos:
+                // 雪人圆滚滚下半身 + 三颗纽扣
+                fillEllipse(ctx, cx: 0, cy: 18, rx: 21, ry: 19,
+                            color: UIColor(red: 0.98, green: 0.99, blue: 1, alpha: 1))
+                ctx.saveGState()
+                ctx.setStrokeColor(UIColor(red: 0.78, green: 0.88, blue: 0.95, alpha: 1).cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.addEllipse(in: CGRect(x: -21, y: -1, width: 42, height: 38))
+                ctx.strokePath()
+                ctx.restoreGState()
+                for y in [10.0, 18.0, 26.0] {
+                    fillEllipse(ctx, cx: 0, cy: y, rx: 2.3, ry: 2.3, color: dark)
+                }
+                // 红围巾 + 胡萝卜鼻子
+                drawScarf(ctx, color: UIColor(red: 0.92, green: 0.30, blue: 0.34, alpha: 1))
+                ctx.saveGState()
+                ctx.setFillColor(UIColor(red: 1, green: 0.55, blue: 0.18, alpha: 1).cgColor)
+                let nose = CGMutablePath()
+                nose.move(to: CGPoint(x: -1, y: -7))
+                nose.addLine(to: CGPoint(x: 11, y: -4))
+                nose.addLine(to: CGPoint(x: -1, y: -2))
+                nose.closeSubpath()
+                ctx.addPath(nose)
+                ctx.fillPath()
+                // 蓝色毛线帽 + 白绒球
+                let hat = CGMutablePath()
+                hat.move(to: CGPoint(x: -14, y: -20))
+                hat.addQuadCurve(to: CGPoint(x: 14, y: -20), control: CGPoint(x: 0, y: -38))
+                hat.closeSubpath()
+                ctx.setFillColor(UIColor(red: 0.35, green: 0.66, blue: 0.90, alpha: 1).cgColor)
+                ctx.addPath(hat)
+                ctx.fillPath()
+                ctx.fillEllipse(in: CGRect(x: -13, y: -23, width: 26, height: 5))
+                ctx.restoreGState()
+                fillEllipse(ctx, cx: 0, cy: -37, rx: 4.5, ry: 4.5,
+                            color: UIColor(red: 1, green: 1, blue: 1, alpha: 1))
+                // 树枝小手臂
+                ctx.saveGState()
+                ctx.setStrokeColor(UIColor(red: 0.55, green: 0.38, blue: 0.24, alpha: 1).cgColor)
+                ctx.setLineWidth(1.6)
+                ctx.setLineCap(.round)
+                ctx.move(to: CGPoint(x: -18, y: 12)); ctx.addLine(to: CGPoint(x: -29, y: 2))
+                ctx.move(to: CGPoint(x: 18, y: 12)); ctx.addLine(to: CGPoint(x: 29, y: 2))
+                ctx.strokePath()
+                ctx.restoreGState()
+                drawSmileEyes(ctx, color: dark)
+
+            case .tummyHold:
+                let rub = CGFloat(sin(elapsed * 7) * 2.2)
+                drawPaw(ctx, x: -9 + rub, y: 15, angle: -22)
+                drawPaw(ctx, x: 9 - rub, y: 15, angle: 22)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: dark)
+
+            case .giggle, .heart:
+                drawPaw(ctx, x: -10, y: -3, angle: -18)
+                drawPaw(ctx, x: 10, y: -3, angle: 18)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: dark)
+
+            case .dizzyStars:
+                ctx.saveGState()
+                ctx.setStrokeColor(dark.cgColor)
+                ctx.setLineWidth(1.4)
+                ctx.setLineCap(.round)
+                for cx in [-8.0, 8.0] {
+                    ctx.move(to: CGPoint(x: cx - 3, y: -8))
+                    ctx.addLine(to: CGPoint(x: cx + 3, y: -2))
+                    ctx.move(to: CGPoint(x: cx + 3, y: -8))
+                    ctx.addLine(to: CGPoint(x: cx - 3, y: -2))
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+                fillEllipse(ctx, cx: 0, cy: 3, rx: 2.6, ry: 3.2, color: dark)
+
+            case .sleepyYawn:
+                ctx.saveGState()
+                ctx.setStrokeColor(dark.cgColor)
+                ctx.setLineWidth(1.3)
+                ctx.setLineCap(.round)
+                for cx in [-8.0, 8.0] {
+                    ctx.addArc(center: CGPoint(x: cx, y: -5), radius: 3.2,
+                               startAngle: 0.15 * .pi, endAngle: 0.85 * .pi, clockwise: false)
+                }
+                ctx.strokePath()
+                ctx.setFillColor(dark.cgColor)
+                ctx.addEllipse(in: CGRect(x: -3, y: 1, width: 6, height: 7))
+                ctx.fillPath()
+                ctx.restoreGState()
+
+            case .facepalm:
+                drawPaw(ctx, x: 8, y: -14, angle: -28)
+                ctx.saveGState()
+                ctx.setStrokeColor(dark.cgColor)
+                ctx.setLineWidth(1.3)
+                ctx.addArc(center: CGPoint(x: -8, y: -5), radius: 2.2,
+                           startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.strokePath()
+                ctx.restoreGState()
+
+            case .snowballFight:
+                let throwDir = sin(elapsed * 5.5) >= 0 ? CGFloat(1) : CGFloat(-1)
+                drawPaw(ctx, x: 14 * throwDir, y: 6, angle: 25 * throwDir)
+                drawPaw(ctx, x: -14 * throwDir, y: 12, angle: -20 * throwDir)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: dark)
+
+            case .cheer, .jumpJoy, .greeting, .sunnyStretch, .spin, .heart,
+                 .headTilt, .lookAround, .flutter, .hop, .bubble:
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: dark)
+
+            case .idle:
+                break
+            }
+        }
+
+        // MARK: - 1.35.0 动作：道具与粒子特效（画布坐标）
+
+        private func drawActionEffects(_ ctx: CGContext, action: MascotAction,
+                                       elapsed: CFTimeInterval, t: CFTimeInterval) {
+            switch action {
+            case .shiverCold:
+                // 嘴前哈气：三团白雾交替飘出并放大淡出
+                for k in 0..<3 {
+                    let period: CFTimeInterval = 1.8
+                    let p = ((elapsed + Double(k) * 0.6).truncatingRemainder(dividingBy: period)) / period
+                    let alpha = (1 - p) * 0.62
+                    let r = 3 + p * 8
+                    let ox = curX + 12 + p * 24
+                    let oy = curY - 3 - p * 13 + CGFloat(sin(p * 6 + Double(k)) * 2)
+                    ctx.saveGState()
+                    ctx.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
+                    ctx.addArc(center: CGPoint(x: ox, y: oy), radius: r,
+                               startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
+
+            case .snowballFight:
+                // 左右交替抛出雪球（抛物线）+ 命中雪花飞溅
+                let side: CGFloat = sin(elapsed * 5.5) >= 0 ? 1 : -1
+                let p = (elapsed.truncatingRemainder(dividingBy: 0.9)) / 0.9
+                let sx = curX + side * (16 + p * 62)
+                let sy = curY - 4 - CGFloat(sin(p * .pi) * 28)
+                let r: CGFloat = 4.5 - p * 1.2
+                ctx.saveGState()
+                ctx.setFillColor(UIColor.white.withAlphaComponent(0.95 - p * 0.3).cgColor)
+                ctx.setStrokeColor(UIColor(red: 0.72, green: 0.85, blue: 0.96, alpha: 0.9).cgColor)
+                ctx.setLineWidth(1)
+                ctx.addArc(center: CGPoint(x: sx, y: sy), radius: r,
+                           startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.drawPath(using: .fillStroke)
+                // 对面飞来的雪球
+                let q = ((elapsed + 0.45).truncatingRemainder(dividingBy: 0.9)) / 0.9
+                let ex = curX - side * (70 - q * 56)
+                let ey = curY - 8 - CGFloat(sin(q * .pi) * 22)
+                ctx.setFillColor(UIColor.white.withAlphaComponent(0.9).cgColor)
+                ctx.addArc(center: CGPoint(x: ex, y: ey), radius: 3.8,
+                           startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.fillPath()
+                ctx.restoreGState()
+                if p > 0.75 {
+                    for k in 0..<4 {
+                        let ang = Double(k) * .pi / 2 + elapsed
+                        let dist = CGFloat((p - 0.75) * 60)
+                        fillEllipse(ctx,
+                                    cx: curX + side * 58 + CGFloat(cos(ang)) * dist,
+                                    cy: curY - 8 + CGFloat(sin(ang)) * dist,
+                                    rx: 1.6, ry: 1.6,
+                                    color: UIColor.white.withAlphaComponent(0.8))
+                    }
+                }
+
+            case .umbrella:
+                // 小伞：半圆伞面（四色分瓣）+ 伞骨 + 弯钩伞柄 + 伞面弹开的雨滴
+                let ux = curX, uy = curY - lambH * 0.62 - 2
+                let R: CGFloat = 36
+                ctx.saveGState()
+                // 伞柄
+                ctx.setStrokeColor(UIColor(red: 0.50, green: 0.40, blue: 0.34, alpha: 1).cgColor)
+                ctx.setLineWidth(2)
+                ctx.setLineCap(.round)
+                ctx.move(to: CGPoint(x: ux, y: uy))
+                ctx.addLine(to: CGPoint(x: ux, y: uy + 34))
+                ctx.addArc(center: CGPoint(x: ux - 4, y: uy + 34), radius: 4,
+                           startAngle: 0, endAngle: .pi, clockwise: false)
+                ctx.strokePath()
+                // 四瓣伞面
+                let petals: [UIColor] = [
+                    UIColor(red: 0.98, green: 0.45, blue: 0.52, alpha: 1),
+                    UIColor(red: 1, green: 1, blue: 1, alpha: 1),
+                    UIColor(red: 0.45, green: 0.78, blue: 0.94, alpha: 1),
+                    UIColor(red: 1, green: 1, blue: 1, alpha: 1)
+                ]
+                for i in 0..<4 {
+                    let a0 = .pi + CGFloat(i) * .pi / 4
+                    let a1 = a0 + .pi / 4
+                    let path = CGMutablePath()
+                    path.move(to: CGPoint(x: ux, y: uy))
+                    path.addArc(center: CGPoint(x: ux, y: uy), radius: R,
+                                startAngle: a0, endAngle: a1, clockwise: false)
+                    path.closeSubpath()
+                    ctx.setFillColor(petals[i].cgColor)
+                    ctx.addPath(path)
+                    ctx.fillPath()
+                }
+                ctx.setStrokeColor(UIColor(red: 0.35, green: 0.48, blue: 0.60, alpha: 0.8).cgColor)
+                ctx.setLineWidth(1)
+                ctx.addArc(center: CGPoint(x: ux, y: uy), radius: R,
+                           startAngle: .pi, endAngle: 0, clockwise: false)
+                ctx.strokePath()
+                // 伞尖
+                ctx.setFillColor(UIColor(red: 0.35, green: 0.48, blue: 0.60, alpha: 1).cgColor)
+                ctx.addEllipse(in: CGRect(x: ux - 2, y: uy - 5, width: 4, height: 4))
+                ctx.fillPath()
+                // 雨滴打在伞面弹开
+                ctx.setStrokeColor(UIColor(red: 0.60, green: 0.80, blue: 0.98, alpha: 0.85).cgColor)
+                ctx.setLineWidth(1.2)
+                for k in 0..<5 {
+                    let p = ((elapsed * 1.6 + Double(k) * 0.37).truncatingRemainder(dividingBy: 1))
+                    let ax = ux + CGFloat(-28 + k * 14)
+                    let ay = uy - CGFloat(sqrt(max(0, R * R - (ax - ux) * (ax - ux)))) + 2
+                    let bounce = CGFloat(p * 9)
+                    ctx.move(to: CGPoint(x: ax, y: ay - 7 + bounce))
+                    ctx.addLine(to: CGPoint(x: ax + (k % 2 == 0 ? 3 : -3), y: ay - 3 + bounce))
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+
+            case .dizzyStars:
+                // 头顶三颗旋转金星
+                for k in 0..<3 {
+                    let ang = elapsed * 4.2 + Double(k) * (2 * .pi / 3)
+                    let sx = curX + CGFloat(cos(ang) * 22)
+                    let sy = curY - lambH * 0.55 - 6 + CGFloat(sin(ang) * 6)
+                    drawStar(ctx, cx: sx, cy: sy, radius: 5.5,
+                             color: UIColor(red: 1, green: 0.80, blue: 0.22, alpha: 0.95))
+                }
+
+            case .heart:
+                for k in 0..<2 {
+                    let p = ((elapsed + Double(k) * 1.1).truncatingRemainder(dividingBy: 2.2)) / 2.2
+                    let hx = curX + CGFloat(sin(p * 5 + Double(k)) * 12 + (k == 0 ? -16 : 16))
+                    let hy = curY - lambH * 0.45 - CGFloat(p * 34)
+                    drawHeart(ctx, cx: hx, cy: hy, size: 6 + p * 3,
+                              color: UIColor(red: 1, green: 0.42, blue: 0.56, alpha: 0.9),
+                              alpha: CGFloat(1 - p))
+                }
+
+            case .sleepyYawn:
+                for k in 0..<3 {
+                    let p = ((elapsed + Double(k) * 0.8).truncatingRemainder(dividingBy: 2.4)) / 2.4
+                    let zx = curX + 16 + p * 16
+                    let zy = curY - lambH * 0.42 - p * 30
+                    let font = UIFont.systemFont(ofSize: CGFloat(9 + k * 3), weight: .bold)
+                    NSString(string: "Z").draw(
+                        at: CGPoint(x: zx, y: zy),
+                        withAttributes: [.font: font,
+                                         .foregroundColor: UIColor(red: 0.45, green: 0.62, blue: 0.86, alpha: 1 - p)])
+                }
+
+            case .jumpJoy, .cheer, .sunnyStretch, .greeting:
+                let count = action == .sunnyStretch ? 6 : 4
+                for k in 0..<count {
+                    let ang = Double(k) * (2 * .pi / Double(count)) + elapsed * 1.6
+                    let sx = curX + CGFloat(cos(ang) * 38)
+                    let sy = curY + CGFloat(sin(ang) * 36)
+                    drawStar(ctx, cx: sx, cy: sy,
+                             radius: action == .sunnyStretch ? 4.2 : 3.2,
+                             color: UIColor(red: 1, green: 0.84, blue: 0.30,
+                                            alpha: 0.45 + 0.45 * abs(sin(elapsed * 3 + Double(k)))))
+                }
+
+            case .facepalm:
+                fillEllipse(ctx, cx: curX + 15, cy: curY - 12 + CGFloat(sin(elapsed * 3) * 2),
+                            rx: 2, ry: 3.2,
+                            color: UIColor(red: 0.45, green: 0.78, blue: 0.98, alpha: 0.9))
+
+            case .bubble:
+                // 吹泡泡：半透明彩虹泡泡从嘴边飘出
+                let colors: [UIColor] = [
+                    UIColor(red: 0.65, green: 0.90, blue: 1, alpha: 0.55),
+                    UIColor(red: 1, green: 0.78, blue: 0.88, alpha: 0.55),
+                    UIColor(red: 0.85, green: 0.96, blue: 0.78, alpha: 0.55)
+                ]
+                for k in 0..<3 {
+                    let p = ((elapsed + Double(k) * 0.95).truncatingRemainder(dividingBy: 2.85)) / 2.85
+                    let r: CGFloat = 3.5 + p * 7
+                    let bx = curX + 12 + p * 34 + CGFloat(sin(p * 8 + Double(k)) * 3)
+                    let by = curY - 2 - p * 28
+                    ctx.saveGState()
+                    ctx.setFillColor(colors[k].withAlphaComponent(1 - p).cgColor)
+                    ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.9 - p * 0.5).cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.addArc(center: CGPoint(x: bx, y: by), radius: r,
+                               startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                    ctx.drawPath(using: .fillStroke)
+                    ctx.restoreGState()
+                }
+
+            case .flutter:
+                // 扑棱翅膀飘落两片小羽毛
+                for k in 0..<2 {
+                    let p = ((elapsed + Double(k) * 1.1).truncatingRemainder(dividingBy: 2.2)) / 2.2
+                    let fx = curX + (k == 0 ? -28 : 28) + CGFloat(sin(p * 6 + Double(k)) * 6)
+                    let fy = curY + CGFloat(p * 36 - 6)
+                    fillEllipse(ctx, cx: fx, cy: fy, rx: 3, ry: 1.6,
+                                color: UIColor.white.withAlphaComponent(0.9 - p * 0.6))
+                }
+
+            case .idle, .spin, .foggyScarf, .snowmanCos, .tummyHold,
+                 .giggle, .headTilt, .lookAround, .hop:
+                break
+            }
+        }
+
+        // MARK: - 绘制基础图元
+
+        private func fillEllipse(_ ctx: CGContext, cx: CGFloat, cy: CGFloat,
+                                 rx: CGFloat, ry: CGFloat, color: UIColor) {
+            ctx.saveGState()
+            ctx.setFillColor(color.cgColor)
+            ctx.addEllipse(in: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2))
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        private func drawPaw(_ ctx: CGContext, x: CGFloat, y: CGFloat, angle: CGFloat) {
+            ctx.saveGState()
+            ctx.translateBy(x: x, y: y)
+            ctx.rotate(by: angle * .pi / 180)
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.setStrokeColor(UIColor(red: 0.78, green: 0.86, blue: 0.90, alpha: 1).cgColor)
+            ctx.setLineWidth(1)
+            let r = CGRect(x: -5.5, y: -4, width: 11, height: 8)
+            ctx.addEllipse(in: r)
+            ctx.drawPath(using: .fillStroke)
+            ctx.restoreGState()
+        }
+
+        private func drawBlush(_ ctx: CGContext, color: UIColor) {
+            fillEllipse(ctx, cx: -14, cy: 1, rx: 4.5, ry: 2.8, color: color)
+            fillEllipse(ctx, cx: 14, cy: 1, rx: 4.5, ry: 2.8, color: color)
+        }
+
+        private func drawSmileEyes(_ ctx: CGContext, color: UIColor) {
+            ctx.saveGState()
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(1.4)
+            ctx.setLineCap(.round)
+            for cx in [-8.0, 8.0] {
+                ctx.move(to: CGPoint(x: cx - 3, y: -5))
+                ctx.addQuadCurve(to: CGPoint(x: cx + 3, y: -5),
+                                 control: CGPoint(x: cx, y: -9))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        private func drawScarf(_ ctx: CGContext, color: UIColor) {
+            ctx.saveGState()
+            ctx.setFillColor(color.cgColor)
+            let band = CGPath(roundedRect: CGRect(x: -17, y: 6, width: 34, height: 8),
+                              cornerWidth: 4, cornerHeight: 4, transform: nil)
+            ctx.addPath(band)
+            ctx.fillPath()
+            let tail = CGPath(roundedRect: CGRect(x: 7, y: 12, width: 7, height: 16),
+                              cornerWidth: 3, cornerHeight: 3, transform: nil)
+            ctx.addPath(tail)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        private func drawStar(_ ctx: CGContext, cx: CGFloat, cy: CGFloat, radius: CGFloat, color: UIColor) {
+            let path = CGMutablePath()
+            for i in 0..<10 {
+                let r = i % 2 == 0 ? radius : radius * 0.45
+                let ang = -Double.pi / 2 + Double(i) * Double.pi / 5
+                let p = CGPoint(x: cx + CGFloat(cos(ang)) * r, y: cy + CGFloat(sin(ang)) * r)
+                if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+            path.closeSubpath()
+            ctx.saveGState()
+            ctx.setFillColor(color.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        private func drawHeart(_ ctx: CGContext, cx: CGFloat, cy: CGFloat,
+                               size: CGFloat, color: UIColor, alpha: CGFloat) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: cx, y: cy + size))
+            path.addQuadCurve(to: CGPoint(x: cx - size, y: cy - size * 0.2),
+                              control: CGPoint(x: cx - size * 1.3, y: cy - size * 0.3))
+            path.addQuadCurve(to: CGPoint(x: cx, y: cy - size * 0.6),
+                              control: CGPoint(x: cx - size * 0.6, y: cy - size * 1.0))
+            path.addQuadCurve(to: CGPoint(x: cx + size, y: cy - size * 0.2),
+                              control: CGPoint(x: cx + size * 0.6, y: cy - size * 1.0))
+            path.addQuadCurve(to: CGPoint(x: cx, y: cy + size),
+                              control: CGPoint(x: cx + size * 1.3, y: cy - size * 0.3))
+            path.closeSubpath()
+            ctx.saveGState()
+            ctx.setAlpha(alpha)
+            ctx.setFillColor(color.cgColor)
+            ctx.addPath(path)
+            ctx.fillPath()
+            ctx.restoreGState()
         }
 
         /// 圆润羽片（24×16pt，渐变 #FFFFFF → #E9F9FB → #C8EDF2，1.1pt 淡青描边 + 两道羽纹）

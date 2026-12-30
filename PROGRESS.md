@@ -463,3 +463,13 @@
 - CI 构建：首轮 52758089650、次轮 52760633701 均排队 15 分钟超时；第 3 轮 52763193629 进入编译后报 4 处错误（`HapticsManager` 缺 `import CarCore`、`touchStart` private 访问级别、`replaceUnitAfterDigit` 数组切片与 `[Character]` 追加多字符字符串），已修复；第 4 轮 `52764816969` 首轮编译通过（Archive + 导出 + 上传产物）。
 - 交付 IPA：`/workspace/CarRemote-1.34.0-字母数字播报不卡顿+触控震动开关与强度-b52764816969.ipa`（49,659,758 bytes；已核验版本 1.34.0(167)、359 条 mp3、`voice_phrases.json`、`EdgeGECToken.js`、`mascot_lamb.png` 全部入包）。
 - 源码交付：`/workspace/CarRemote-小羊精灵与神经语音全套源码-含在线转换形象语音库.zip`（4,790,817 bytes，410 个文件；含 iOS 小羊精灵/播报中心/在线同音色合成/触控震动源码、形象原图、完整语音库与生成脚本、网页与安卓 v3.3.1 参考源码）。
+
+## 2026-12-31 1.35.0 小羊动作生态（天气/晃动/戳戳/无聊原地动作）+ 语音播报开关
+- 用户要求：小羊加天气联动动作（天冷哈气搓手、下雪打雪仗/cos雪人、下雨打伞）、晃动手机眼冒金星、戳它互动（捂肚子等）、无聊原地动作（转圈圈等），并在「我的」新增语音开关（开屏/控车独立控制）。
+- `MascotSpriteView.swift` 新增 `MascotAction`（23 个动作）与完整 CoreGraphics 姿态/道具/粒子绘制：
+  - 天气环境池 `ambientPool(weather:outsideTempC:)`：车外温度 ≤12℃ 或雪天触发 `.shiverCold`（白雾哈气+搓手+发抖）；雪天 `.snowballFight`（抛物线雪球+溅射）/`.snowmanCos`（雪人身体+纽扣+围巾+胡萝卜鼻+毛线帽）；雨天 `.umbrella`（四瓣伞面+弹开雨滴）；晴天 `.sunnyStretch`（伸懒腰+阳光星）；阴/雾 `.foggyScarf`。天气或温度变化立即切换，之后按池轮播。
+  - 无聊原地动作池 `boredomPool`：`.spin`、`.headTilt`、`.lookAround`、`.flutter`、`.hop`、`.bubble`、`.sleepyYawn`，轮播间隙随机穿插，纯动作不弹气泡不发声。
+  - 传感器：`CMMotionManager` 加速度计（无需授权，3 秒节流）检测晃动 → `.dizzyStars`（×眼+旋转金星+摇摆）。
+  - 互动：`pokeInteraction()` 戳小羊随机 `.tummyHold/.giggle/.jumpJoy/.spin/.sleepyYawn/.heart`，附带趣味气泡与 `.interaction` 分类同音色语音；开屏 `.greeting`；控车结果 `.cheer/.facepalm`。
+- 语音开关：`AppSettings` 新增 `voiceEnabled`、`openingVoiceEnabled`、`commandVoiceEnabled`、`otherVoiceEnabled`（默认全开，兼容旧存档）；`VoiceAnnouncementCenter.AnnouncementCategory` 按分类过滤；「我的」新增「语音播报」总开关与三个子开关，保存即发 `.voiceSettingsDidChange` 停止当前播报。主控 toast 归入 `.command`，开屏汇报归入 `.opening`，其他页面与戳小羊归入 `.general/.interaction`。
+- 版本 1.34.0(167) → 1.35.0(168)。

@@ -293,6 +293,8 @@ struct CarVisualView: View {
 struct ToastModifier: ViewModifier {
     let message: String?
     var isError = false
+    /// 1.35.0 主控页 toast 归入「控车语音播报」，其余页面归入「其他提示语音」
+    var isCommand = false
 
     func body(content: Content) -> some View {
         ZStack(alignment: .top) {
@@ -324,11 +326,16 @@ struct ToastModifier: ViewModifier {
         .compatOnChange(of: message) { newValue in
             if let text = newValue, !text.isEmpty {
                 HapticsManager.notify(isError: isError)
-                VoiceAnnouncementCenter.shared.speak(text)
+                VoiceAnnouncementCenter.shared.speak(text, category: isCommand ? .command : .general)
                 NotificationCenter.default.post(
                     name: .mascotActionTip,
                     object: nil,
                     userInfo: ["text": MascotTipProvider.actionTip(text)]
+                )
+                NotificationCenter.default.post(
+                    name: .mascotResultReaction,
+                    object: nil,
+                    userInfo: ["isError": isError, "text": text]
                 )
             }
         }
@@ -336,8 +343,8 @@ struct ToastModifier: ViewModifier {
 }
 
 extension View {
-    func toast(_ message: String?) -> some View {
-        modifier(ToastModifier(message: message))
+    func toast(_ message: String?, isCommand: Bool = false) -> some View {
+        modifier(ToastModifier(message: message, isCommand: isCommand))
     }
 }
 
