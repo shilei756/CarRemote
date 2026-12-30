@@ -550,6 +550,7 @@ extension Notification.Name {
     static let mascotOpeningReport = Notification.Name("carremote.mascotOpeningReport")
     static let mascotCancelReport = Notification.Name("carremote.mascotCancelReport")
     static let voiceSettingsDidChange = Notification.Name("carremote.voiceSettingsDidChange")
+    static let springPreviewDidChange = Notification.Name("carremote.springPreviewDidChange")
     /// userInfo: ["isError": Bool, "text": String]
     static let mascotResultReaction = Notification.Name("carremote.mascotResultReaction")
 }

@@ -481,6 +481,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var commandVoiceEnabled: Bool
     /// 1.35.0 其他提示语音（默认开，含刷新车况、车牌、车皮、卡密等）
     public var otherVoiceEnabled: Bool
+    /// 1.35.0 春节装扮手动预览（默认关，仅用于节前在真机查看春节小羊；自动换装仍严格按除夕~初七）
+    public var springPreviewEnabled: Bool
 
     /// 某指令是否已拆为独立玻璃个体
     public func isCommandDetached(_ command: CarCommand) -> Bool {
@@ -495,7 +497,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
              tankCapacityL, car3DEnabled, uiScale, vehicleAlertEnabled,
              widgetGuardEnabled, compactStatusCard, detachedCommands,
              showACModeOnHome, hapticsEnabled, hapticsIntensity,
-             voiceEnabled, openingVoiceEnabled, commandVoiceEnabled, otherVoiceEnabled
+             voiceEnabled, openingVoiceEnabled, commandVoiceEnabled, otherVoiceEnabled,
+             springPreviewEnabled
     }
 
     public init(confirmGateCommands: Set<String>,
@@ -524,7 +527,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 voiceEnabled: Bool = true,
                 openingVoiceEnabled: Bool = true,
                 commandVoiceEnabled: Bool = true,
-                otherVoiceEnabled: Bool = true) {
+                otherVoiceEnabled: Bool = true,
+                springPreviewEnabled: Bool = false) {
         self.confirmGateCommands = confirmGateCommands
         self.siriEnabledCommands = siriEnabledCommands
         self.siriMasterEnabled = siriMasterEnabled
@@ -552,6 +556,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.openingVoiceEnabled = openingVoiceEnabled
         self.commandVoiceEnabled = commandVoiceEnabled
         self.otherVoiceEnabled = otherVoiceEnabled
+        self.springPreviewEnabled = springPreviewEnabled
     }
 
     /// 旧数据兼容解码：新增字段缺省时给默认值，避免老用户设置丢失
@@ -596,6 +601,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         openingVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .openingVoiceEnabled) ?? true
         commandVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .commandVoiceEnabled) ?? true
         otherVoiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .otherVoiceEnabled) ?? true
+        springPreviewEnabled = try container.decodeIfPresent(Bool.self, forKey: .springPreviewEnabled) ?? false
     }
 
     // MARK: 自定义顺序的解析（含补齐/过滤非法值，保证渲染永远有内容）

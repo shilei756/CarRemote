@@ -326,6 +326,13 @@ struct SettingsView: View {
                           isOn: otherVoiceBinding)
             }
             rowDivider
+            // 1.35.0 春节装扮预览：仅站主账号可见，节前手动查看春节小羊与祝福语音
+            if SpringFestivalEasterEgg.isPreviewOwner {
+                toggleRow(symbol: "sparkles", tint: Color.red,
+                          title: "春节装扮预览", subtitle: "提前看红衣对联鞭炮与祝福语音，自动换装仍只在除夕~初七",
+                          isOn: springPreviewBinding)
+                rowDivider
+            }
             // 背景壁纸
             linkRow(symbol: "photo.fill", tint: Color.pink,
                     title: "背景壁纸", subtitle: "樱花花瓣 / 神兽主题换装") {
@@ -870,6 +877,18 @@ struct SettingsView: View {
     private var otherVoiceBinding: Binding<Bool> {
         Binding(get: { settings.otherVoiceEnabled },
                 set: { settings.otherVoiceEnabled = $0; saveSettings() })
+    }
+
+    /// 1.35.0 春节装扮预览：即时切换主页小羊装扮并播报除夕祝福
+    private var springPreviewBinding: Binding<Bool> {
+        Binding(
+            get: { settings.springPreviewEnabled },
+            set: { enabled in
+                settings.springPreviewEnabled = enabled
+                saveSettings()
+                NotificationCenter.default.post(name: .springPreviewDidChange, object: nil)
+            }
+        )
     }
 
     private func saveSettings() {

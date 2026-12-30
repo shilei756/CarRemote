@@ -403,8 +403,10 @@ struct MascotSpriteView: UIViewRepresentable {
         private var nextAmbientAt: CFTimeInterval = 0
         private var ambientIndex = 0
         private var lastPokeAction: MascotAction?
-        private var springFestival = SpringFestivalEasterEgg.current()
+        private var springFestival = SpringFestivalEasterEgg.current() != nil
+            || (SpringFestivalEasterEgg.isPreviewOwner && SharedStore.loadSettings().springPreviewEnabled)
         private var lastHolidayTag: String? = SpringFestivalEasterEgg.current()?.tag
+        private var lastHolidayCheckAt: CFTimeInterval = 0
         private let motionManager = CMMotionManager()
         private var lastShakeAt: CFTimeInterval = 0
 
@@ -442,6 +444,10 @@ struct MascotSpriteView: UIViewRepresentable {
                 self, selector: #selector(onResultReaction(_:)),
                 name: .mascotResultReaction, object: nil
             )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(onSpringPreviewChanged),
+                name: .springPreviewDidChange, object: nil
+            )
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
         deinit {
@@ -459,16 +465,41 @@ struct MascotSpriteView: UIViewRepresentable {
         }
         @objc private func appWillEnterForeground() {
             displayLink?.isPaused = false
+            applySpringState(announce: false)
+            startShakeDetection()
+        }
+
+        @objc private func onSpringPreviewChanged() {
+            applySpringState(announce: true)
+        }
+
+        /// 自动换装严格按农历除夕~初七；「春节装扮预览」开关仅用于节前真机查看与试听。
+        private func applySpringState(announce: Bool) {
             let nowHoliday = SpringFestivalEasterEgg.current()
-            springFestival = nowHoliday != nil
-            // 跨过除夕 0 点 / 逐日进入初一~初七时，切回前台主动送当日祝福
+            let preview = SpringFestivalEasterEgg.isPreviewOwner
+                && SharedStore.loadSettings().springPreviewEnabled
+            let was = springFestival
+            springFestival = nowHoliday != nil || preview
+            if announce && springFestival {
+                let day = nowHoliday ?? SpringFestivalEasterEgg.previewDay
+                setTip(day.greeting)
+                trigger(.coupletWave)
+                VoiceAnnouncementCenter.shared.speak(day.greeting, category: .opening)
+                return
+            }
             if let nowHoliday, nowHoliday.tag != lastHolidayTag {
                 lastHolidayTag = nowHoliday.tag
                 setTip(nowHoliday.greeting)
                 trigger(.firecrackerPop)
                 VoiceAnnouncementCenter.shared.speak(nowHoliday.greeting, category: .opening)
+            } else if !springFestival && was {
+                if activeAction == .coupletWave || activeAction == .firecrackerPop {
+                    activeAction = .idle
+                    actionStartedAt = CACurrentMediaTime()
+                }
+                lastHolidayTag = nil
+                if announce { showNextTip() }
             }
-            startShakeDetection()
         }
 
         @objc private func onActionTip(_ note: Notification) {
@@ -717,6 +748,10 @@ struct MascotSpriteView: UIViewRepresentable {
 
         @objc private func tick(_ link: CADisplayLink) {
             let now = CACurrentMediaTime()
+            if now - lastHolidayCheckAt >= 60 {
+                lastHolidayCheckAt = now
+                applySpringState(announce: false)
+            }
             if now >= nextAmbientAt { applyAmbient(immediate: false) }
             setNeedsDisplay()
         }
@@ -1049,119 +1084,259 @@ struct MascotSpriteView: UIViewRepresentable {
             }
         }
 
-        // MARK: - 1.35.0 春节彩蛋装扮：红棉袄 + 瓜皮帽 + 左手对联 + 右手竹竿鞭炮
+        // MARK: - 1.35.0 春节彩蛋装扮：精致红棉袄 + 瓜皮帽 + 左手对联 + 右手竹竿鞭炮
 
         private func drawSpringCostume(_ ctx: CGContext, action: MascotAction,
                                        elapsed: CFTimeInterval) {
             let red = UIColor(red: 0.86, green: 0.13, blue: 0.16, alpha: 1)
-            let deepRed = UIColor(red: 0.68, green: 0.08, blue: 0.11, alpha: 1)
+            let brightRed = UIColor(red: 0.96, green: 0.24, blue: 0.22, alpha: 1)
+            let deepRed = UIColor(red: 0.62, green: 0.06, blue: 0.10, alpha: 1)
             let gold = UIColor(red: 0.99, green: 0.82, blue: 0.32, alpha: 1)
+            let goldDark = UIColor(red: 0.88, green: 0.62, blue: 0.16, alpha: 1)
+            let cream = UIColor(red: 1, green: 0.98, blue: 0.94, alpha: 1)
+            let furEdge = UIColor(red: 0.82, green: 0.88, blue: 0.92, alpha: 1)
+            let bamboo = UIColor(red: 0.36, green: 0.62, blue: 0.28, alpha: 1)
+            let bambooDark = UIColor(red: 0.22, green: 0.44, blue: 0.18, alpha: 1)
             let wave = action == .coupletWave ? CGFloat(sin(elapsed * 4) * 4) : 0
 
-            // 1. 红棉袄 + 白毛领 + 金色盘扣与下摆
+            // 1. 红棉袄：亮红→深红渐变、金滚边、斜襟盘扣、下摆流苏
             ctx.saveGState()
             let coat = CGMutablePath()
-            coat.move(to: CGPoint(x: -15, y: 2))
-            coat.addQuadCurve(to: CGPoint(x: -18, y: 24), control: CGPoint(x: -21, y: 13))
-            coat.addQuadCurve(to: CGPoint(x: 18, y: 24), control: CGPoint(x: 0, y: 32))
-            coat.addQuadCurve(to: CGPoint(x: 15, y: 2), control: CGPoint(x: 21, y: 13))
+            coat.move(to: CGPoint(x: -14, y: 3))
+            coat.addQuadCurve(to: CGPoint(x: -19, y: 24), control: CGPoint(x: -22, y: 12))
+            coat.addQuadCurve(to: CGPoint(x: 19, y: 24), control: CGPoint(x: 0, y: 31))
+            coat.addQuadCurve(to: CGPoint(x: 14, y: 3), control: CGPoint(x: 22, y: 12))
+            coat.addQuadCurve(to: CGPoint(x: -14, y: 3), control: CGPoint(x: 0, y: 0))
             coat.closeSubpath()
-            ctx.setFillColor(red.cgColor)
-            ctx.setStrokeColor(deepRed.cgColor)
-            ctx.setLineWidth(1)
+            ctx.saveGState()
             ctx.addPath(coat)
-            ctx.drawPath(using: .fillStroke)
-            ctx.setStrokeColor(gold.cgColor)
-            ctx.setLineWidth(1.4)
-            ctx.move(to: CGPoint(x: -16, y: 23))
-            ctx.addQuadCurve(to: CGPoint(x: 16, y: 23), control: CGPoint(x: 0, y: 29))
-            ctx.strokePath()
-            let collar = CGPath(roundedRect: CGRect(x: -16, y: -1, width: 32, height: 7),
-                                cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)
-            ctx.setFillColor(UIColor(red: 1, green: 0.98, blue: 0.94, alpha: 1).cgColor)
-            ctx.addPath(collar)
-            ctx.fillPath()
-            for y in [CGFloat(9), CGFloat(15), CGFloat(21)] {
-                fillEllipse(ctx, cx: 0, cy: y, rx: 1.8, ry: 1.8, color: gold)
+            ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                  colors: [brightRed.cgColor, red.cgColor, deepRed.cgColor] as CFArray,
+                                  locations: [0, 0.55, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: -18, y: 2), end: CGPoint(x: 18, y: 28), options: [])
             }
-            // 红袖口 + 胸前金色「福」字 + 小红靴，凑齐整套拜年装
-            fillEllipse(ctx, cx: -16, cy: 10, rx: 5, ry: 6, color: red)
-            fillEllipse(ctx, cx: 16, cy: 10, rx: 5, ry: 6, color: red)
-            NSString(string: "福").draw(in: CGRect(x: -6, y: 5, width: 12, height: 11),
-                                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5),
+            ctx.restoreGState()
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1.3)
+            ctx.addPath(coat)
+            ctx.strokePath()
+            // 中式斜襟 + 三组盘扣
+            ctx.setStrokeColor(goldDark.cgColor)
+            ctx.setLineWidth(0.9)
+            ctx.move(to: CGPoint(x: 0, y: 5))
+            ctx.addQuadCurve(to: CGPoint(x: 9, y: 18), control: CGPoint(x: 5, y: 11))
+            ctx.strokePath()
+            for (px, py) in [(CGFloat(2.5), CGFloat(9)), (CGFloat(5.5), CGFloat(13.5)), (CGFloat(8), CGFloat(18))] {
+                fillEllipse(ctx, cx: px, cy: py, rx: 1.5, ry: 1.5, color: gold)
+                ctx.setStrokeColor(gold.cgColor)
+                ctx.setLineWidth(0.9)
+                ctx.move(to: CGPoint(x: px + 1.5, y: py))
+                ctx.addLine(to: CGPoint(x: px + 4.2, y: py))
+                ctx.strokePath()
+            }
+            // 下摆金边 + 流苏
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.move(to: CGPoint(x: -18, y: 23))
+            ctx.addQuadCurve(to: CGPoint(x: 18, y: 23), control: CGPoint(x: 0, y: 29))
+            ctx.strokePath()
+            for fx in [CGFloat(-11), CGFloat(0), CGFloat(11)] {
+                ctx.setStrokeColor(gold.cgColor)
+                ctx.setLineWidth(0.8)
+                ctx.move(to: CGPoint(x: fx, y: 27))
+                ctx.addLine(to: CGPoint(x: fx, y: 31))
+                ctx.strokePath()
+                fillEllipse(ctx, cx: fx, cy: 31.5, rx: 1, ry: 1.2, color: gold)
+            }
+            // 胸前金色菱形「福」字斗方
+            ctx.saveGState()
+            ctx.translateBy(x: -5.5, y: 14)
+            ctx.rotate(by: CGFloat.pi / 4)
+            let badge = CGPath(roundedRect: CGRect(x: -5, y: -5, width: 10, height: 10),
+                               cornerWidth: 1, cornerHeight: 1, transform: nil)
+            ctx.setFillColor(deepRed.cgColor)
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(1)
+            ctx.addPath(badge)
+            ctx.drawPath(using: .fillStroke)
+            ctx.restoreGState()
+            NSString(string: "福").draw(in: CGRect(x: -11, y: 9.5, width: 11, height: 10),
+                                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 8),
                                                          .foregroundColor: gold])
-            fillEllipse(ctx, cx: -8, cy: 28, rx: 5, ry: 3, color: deepRed)
-            fillEllipse(ctx, cx: 8, cy: 28, rx: 5, ry: 3, color: deepRed)
-            // 2. 红色瓜皮帽 + 金绒球
-            let hat = CGMutablePath()
-            hat.move(to: CGPoint(x: -13, y: -23))
-            hat.addQuadCurve(to: CGPoint(x: 13, y: -23), control: CGPoint(x: 0, y: -38))
-            hat.closeSubpath()
-            ctx.setFillColor(red.cgColor)
-            ctx.addPath(hat)
-            ctx.fillPath()
-            ctx.fillRect(CGRect(x: -15, y: -25, width: 30, height: 4))
-            ctx.setFillColor(gold.cgColor)
-            ctx.addEllipse(in: CGRect(x: -2.5, y: -41, width: 5, height: 5))
-            ctx.fillPath()
+            // 白毛袖口
+            for (sx, sy) in [(CGFloat(-16), CGFloat(10)), (CGFloat(16), CGFloat(10))] {
+                fillEllipse(ctx, cx: sx, cy: sy, rx: 5.2, ry: 5.6, color: red)
+                for (ox, oy) in [(CGFloat(-2), CGFloat(-3)), (CGFloat(0), CGFloat(-4)), (CGFloat(2), CGFloat(-3))] {
+                    fillEllipse(ctx, cx: sx + ox, cy: sy + oy, rx: 2.4, ry: 2.2, color: cream)
+                }
+            }
+            // 蓬松白毛领（7 颗毛球沿领口弧线）
+            for k in -3...3 {
+                let fx = CGFloat(k) * 4.6
+                let fy = 1.5 - abs(CGFloat(k)) * 0.35
+                fillEllipse(ctx, cx: fx, cy: fy, rx: 3.4, ry: 3.0, color: cream)
+                ctx.setStrokeColor(furEdge.cgColor)
+                ctx.setLineWidth(0.5)
+                ctx.addEllipse(in: CGRect(x: fx - 3.4, y: fy - 3.0, width: 6.8, height: 6.0))
+                ctx.strokePath()
+            }
+            // 小红靴（白毛边 + 金线）
+            for bx in [CGFloat(-8), CGFloat(8)] {
+                fillEllipse(ctx, cx: bx, cy: 28.5, rx: 5.2, ry: 3.0, color: deepRed)
+                fillEllipse(ctx, cx: bx, cy: 26.2, rx: 4.6, ry: 1.8, color: cream)
+                ctx.setStrokeColor(gold.cgColor)
+                ctx.setLineWidth(0.7)
+                ctx.move(to: CGPoint(x: bx - 4, y: 29.5))
+                ctx.addLine(to: CGPoint(x: bx + 4, y: 29.5))
+                ctx.strokePath()
+            }
             ctx.restoreGState()
 
-            // 3. 左手：红纸金字对联（竖排「新春平安」）
+            // 2. 精致瓜皮帽（六瓣金线 + 深红帽檐 + 帽正 + 金绒球光芒）
+            ctx.saveGState()
+            let hat = CGMutablePath()
+            hat.move(to: CGPoint(x: -13, y: -23))
+            hat.addQuadCurve(to: CGPoint(x: 13, y: -23), control: CGPoint(x: 0, y: -39))
+            hat.closeSubpath()
+            ctx.saveGState()
+            ctx.addPath(hat)
+            ctx.clip()
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                  colors: [brightRed.cgColor, deepRed.cgColor] as CFArray,
+                                  locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: -13, y: -39), end: CGPoint(x: 13, y: -23), options: [])
+            }
+            ctx.setStrokeColor(goldDark.cgColor)
+            ctx.setLineWidth(0.6)
+            for cx in [CGFloat(-7), CGFloat(0), CGFloat(7)] {
+                ctx.move(to: CGPoint(x: 0, y: -38))
+                ctx.addQuadCurve(to: CGPoint(x: cx, y: -23), control: CGPoint(x: cx * 0.55, y: -31))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(0.9)
+            ctx.addPath(hat)
+            ctx.strokePath()
+            let brim = CGPath(roundedRect: CGRect(x: -15, y: -25.5, width: 30, height: 4.5),
+                              cornerWidth: 2, cornerHeight: 2, transform: nil)
+            ctx.setFillColor(deepRed.cgColor)
+            ctx.setStrokeColor(gold.cgColor)
+            ctx.setLineWidth(0.9)
+            ctx.addPath(brim)
+            ctx.drawPath(using: .fillStroke)
+            fillEllipse(ctx, cx: 0, cy: -30, rx: 2.2, ry: 2.2, color: gold)
+            fillEllipse(ctx, cx: 0, cy: -30, rx: 1.0, ry: 1.0, color: red)
+            for a in 0..<6 {
+                let ang = Double(a) * .pi / 3
+                ctx.setStrokeColor(gold.cgColor)
+                ctx.setLineWidth(0.8)
+                ctx.move(to: CGPoint(x: CGFloat(cos(ang) * 3.8), y: -39.5 + CGFloat(sin(ang) * 3.8)))
+                ctx.addLine(to: CGPoint(x: CGFloat(cos(ang) * 5.5), y: -39.5 + CGFloat(sin(ang) * 5.5)))
+                ctx.strokePath()
+            }
+            fillEllipse(ctx, cx: 0, cy: -39.5, rx: 3.0, ry: 3.0, color: gold)
+            fillEllipse(ctx, cx: -0.8, cy: -40.3, rx: 0.9, ry: 0.9, color: cream)
+            ctx.restoreGState()
+
+            // 3. 左手：红纸金字春联卷轴（金轴头 + 流苏 + 竖排「新春平安」）
             ctx.saveGState()
             ctx.translateBy(x: -31 + wave, y: 4)
             ctx.rotate(by: (-8 + wave * 1.5) * .pi / 180)
+            let strip = CGPath(roundedRect: CGRect(x: -5.5, y: -24, width: 11, height: 44),
+                               cornerWidth: 1.2, cornerHeight: 1.2, transform: nil)
             ctx.setFillColor(red.cgColor)
             ctx.setStrokeColor(gold.cgColor)
-            ctx.setLineWidth(1)
-            let strip = CGPath(roundedRect: CGRect(x: -5, y: -24, width: 10, height: 44),
-                               cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+            ctx.setLineWidth(1.1)
             ctx.addPath(strip)
             ctx.drawPath(using: .fillStroke)
-            let glyphs = ["新", "春", "平", "安"]
-            for (i, g) in glyphs.enumerated() {
-                NSString(string: g).draw(in: CGRect(x: -4, y: -21 + CGFloat(i) * 10, width: 8, height: 9),
-                                         withAttributes: [.font: UIFont.boldSystemFont(ofSize: 6.5),
+            for ay in [CGFloat(-25), CGFloat(20.5)] {
+                let ax = CGPath(roundedRect: CGRect(x: -7, y: ay, width: 14, height: 3),
+                                cornerWidth: 1.4, cornerHeight: 1.4, transform: nil)
+                ctx.setFillColor(gold.cgColor)
+                ctx.addPath(ax)
+                ctx.fillPath()
+            }
+            ctx.setStrokeColor(red.cgColor)
+            ctx.setLineWidth(1.0)
+            for ox in [CGFloat(-2), CGFloat(0), CGFloat(2)] {
+                ctx.move(to: CGPoint(x: ox, y: 23.5))
+                ctx.addLine(to: CGPoint(x: ox, y: 28))
+            }
+            ctx.strokePath()
+            for (i, g) in ["新", "春", "平", "安"].enumerated() {
+                NSString(string: g).draw(in: CGRect(x: -4.5, y: -21 + CGFloat(i) * 10, width: 9, height: 9),
+                                         withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7),
                                                           .foregroundColor: gold])
             }
             drawPaw(ctx, x: 5, y: 6, angle: -20)
             ctx.restoreGState()
 
-            // 4. 右手：竹竿 + 顶端绑一串鞭炮
+            // 4. 右手：竹节竹竿 + 竹叶 + 三串饱满红鞭炮 + 引线火花
             ctx.saveGState()
             ctx.translateBy(x: 30 - wave, y: 4)
             ctx.rotate(by: (12 - wave * 1.5) * .pi / 180)
-            ctx.setStrokeColor(UIColor(red: 0.36, green: 0.62, blue: 0.28, alpha: 1).cgColor)
-            ctx.setLineWidth(2.4)
+            ctx.setStrokeColor(bamboo.cgColor)
+            ctx.setLineWidth(2.8)
             ctx.setLineCap(.round)
             ctx.move(to: CGPoint(x: 0, y: 24))
-            ctx.addLine(to: CGPoint(x: 4, y: -26))
+            ctx.addLine(to: CGPoint(x: 4, y: -27))
             ctx.strokePath()
-            ctx.setStrokeColor(UIColor(red: 0.22, green: 0.44, blue: 0.18, alpha: 1).cgColor)
-            ctx.setLineWidth(1)
-            for by in [CGFloat(-14), CGFloat(-2), CGFloat(10)] {
-                let bx = 4 * (24 - by) / 50
+            ctx.setStrokeColor(bambooDark.cgColor)
+            ctx.setLineWidth(1.0)
+            for by in [CGFloat(-16), CGFloat(-4), CGFloat(8), CGFloat(19)] {
+                let bx = 4 * (24 - by) / 51
                 ctx.move(to: CGPoint(x: bx - 2, y: by))
                 ctx.addLine(to: CGPoint(x: bx + 2, y: by))
             }
             ctx.strokePath()
-            ctx.setFillColor(red.cgColor)
-            ctx.setStrokeColor(gold.cgColor)
-            ctx.setLineWidth(0.8)
-            for i in 0..<4 {
-                let bx = CGFloat(6 + i * 3)
-                let by = CGFloat(-25 + i * 7)
-                let r = CGRect(x: bx - 2.6, y: by - 4, width: 5.2, height: 8)
-                let p = CGPath(roundedRect: r, cornerWidth: 1.2, cornerHeight: 1.2, transform: nil)
-                ctx.addPath(p)
-                ctx.drawPath(using: .fillStroke)
+            for (lx, ly, dir) in [(CGFloat(2.5), CGFloat(-6), CGFloat(-1)), (CGFloat(3), CGFloat(3), CGFloat(1))] {
+                ctx.saveGState()
+                ctx.translateBy(x: lx, y: ly)
+                ctx.rotate(by: dir * 0.6)
+                let leaf = CGMutablePath()
+                leaf.move(to: .zero)
+                leaf.addQuadCurve(to: CGPoint(x: dir * 10, y: -3), control: CGPoint(x: dir * 5, y: -8))
+                leaf.addQuadCurve(to: .zero, control: CGPoint(x: dir * 6, y: 1))
+                ctx.setFillColor(UIColor(red: 0.42, green: 0.72, blue: 0.34, alpha: 1).cgColor)
+                ctx.addPath(leaf)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+            ctx.setStrokeColor(bambooDark.cgColor)
+            ctx.setLineWidth(1.3)
+            ctx.move(to: CGPoint(x: 4, y: -27))
+            ctx.addLine(to: CGPoint(x: 18, y: -29))
+            ctx.strokePath()
+            for s in 0..<3 {
+                let sx = CGFloat(7 + s * 5)
+                let sy = CGFloat(-26 - s * 0.5)
+                ctx.setStrokeColor(gold.cgColor)
+                ctx.setLineWidth(0.7)
+                ctx.move(to: CGPoint(x: sx, y: sy))
+                ctx.addLine(to: CGPoint(x: sx, y: sy + 3))
+                ctx.strokePath()
+                for i in 0..<3 {
+                    let by = sy + 3 + CGFloat(i) * 6.5
+                    let r = CGPath(roundedRect: CGRect(x: sx - 2.4, y: by - 3, width: 4.8, height: 6.5),
+                                   cornerWidth: 1.0, cornerHeight: 1.0, transform: nil)
+                    ctx.setFillColor(red.cgColor)
+                    ctx.setStrokeColor(gold.cgColor)
+                    ctx.setLineWidth(0.6)
+                    ctx.addPath(r)
+                    ctx.drawPath(using: .fillStroke)
+                    ctx.setFillColor(gold.cgColor)
+                    ctx.fillRect(CGRect(x: sx - 2.4, y: by - 0.5, width: 4.8, height: 1))
+                }
             }
             ctx.setStrokeColor(gold.cgColor)
             ctx.setLineWidth(1)
-            ctx.move(to: CGPoint(x: 4, y: -26))
-            ctx.addLine(to: CGPoint(x: 16, y: -28))
+            ctx.move(to: CGPoint(x: 18, y: -29))
+            ctx.addLine(to: CGPoint(x: 21, y: -31))
             ctx.strokePath()
-            drawStar(ctx, cx: 18, cy: -29,
-                     radius: CGFloat(3.5 + abs(sin(elapsed * 10)) * 1.5), color: gold)
+            drawStar(ctx, cx: 22, cy: -32,
+                     radius: CGFloat(3.4 + abs(sin(elapsed * 10)) * 1.6), color: gold)
             drawPaw(ctx, x: -4, y: 8, angle: 20)
             ctx.restoreGState()
         }

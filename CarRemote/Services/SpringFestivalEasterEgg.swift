@@ -1,4 +1,5 @@
 import Foundation
+import CarCore
 
 // MARK: - 1.35.0 春节彩蛋：按中国农历自动切换装扮与祝福语音
 
@@ -36,6 +37,15 @@ enum SpringFestivalEasterEgg {
         }
         return nil
     }
+
+    /// 「我的」页春节装扮预览仅对站主账号开放，其他账号不显示入口也不生效
+    static let previewOwnerPhone = "18595464954"
+    static var isPreviewOwner: Bool {
+        SharedStore.loadCredentials()?.phone == previewOwnerPhone
+    }
+
+    /// 「我的」页春节装扮预览开关打开时，用于节前展示与试听的除夕祝福
+    static var previewDay: DayInfo { info(for: "除夕") }
 
     private static func chineseDay(_ day: Int) -> String {
         switch day {
