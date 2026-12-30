@@ -1,0 +1,58 @@
+{
+  "baseline": {
+    "ios_iphone15pro_pt": { "width": 393, "height": 852 },
+    "android_1080x2400_dp": { "width": 360, "height": 800 }
+  },
+  "ios": {
+    "carStageHeightPt": 366,
+    "carStageRatio": 0.4296,
+    "fullBleedStageBaseHeightPt": 358,
+    "weatherSkyHeightPt": 340,
+    "skyDeltaPt": 26,
+    "horizontalPaddingPt": 16,
+    "stageTopPaddingPt": 4,
+    "statusBadgeTopPaddingPt": 10,
+    "statusPill": { "hPadding": 10, "vPadding": 6, "dot": 6, "fontSize": 11 },
+    "cardVSpacePt": 12,
+    "cardPaddingPt": 16,
+    "quickControls": { "vPadding": 14, "hPadding": 8, "iconPrimary": 26, "iconNormal": 22, "iconBoxHeight": 30, "fontSize": 12, "spacing": 9 },
+    "moreControls": { "titleFontSize": 14, "columns": 5, "colSpacing": 4, "rowSpacing": 14, "iconSize": 21, "iconBoxHeight": 26, "fontSize": 10.5 },
+    "mascotOverlay": { "width": "screenWidth - 32", "height": 366 },
+    "scaleApply": "window.bounds = screen / scale; window.transform = scale; center = screenCenter"
+  },
+  "android_before_v322": {
+    "carGLViewHeightDp": 150,
+    "cloudCarViewHeightDp": 170,
+    "carFallbackImgHeightDp": 90,
+    "carStageRatio": 0.2125,
+    "weatherSkyHeightDp": 340,
+    "titleRowHeightDp": 52,
+    "carNameTextSp": 32,
+    "carModelFrameMarginTopDp": 8,
+    "cardMarginTopDp": 8,
+    "statusCardMarginTopDp": 6,
+    "statusCardPaddingVerticalDp": 6,
+    "quickCardPaddingVerticalDp": 10,
+    "cardHeaderFontSizeSp": 17,
+    "car3dHintVisible": true
+  },
+  "android_target": {
+    "carStageRatio": 0.43,
+    "carStageHeightDp_at_100pct": 344,
+    "carStageHeightDp_at_80pct": 430,
+    "weatherSkyDeltaDp": 26,
+    "weatherSkyHeightDp_at_100pct": 318,
+    "fallbackHeightRatio": 0.55,
+    "carModelFrameMarginLRDp": -16,
+    "carModelFrameMarginTopDp": 4,
+    "mascotMarginLRDp": 16,
+    "car3dHintVisible": false,
+    "statusBadgeTopMarginDp": 10,
+    "statusBadgeMinHeightDp": 26,
+    "cardMarginTopDp": 12,
+    "statusCardPaddingVerticalDp": 10,
+    "quickCardPaddingVerticalDp": 14,
+    "otherCardsPaddingVerticalDp": 14,
+    "cardHeaderFontSizeSp": 15
+  }
+}

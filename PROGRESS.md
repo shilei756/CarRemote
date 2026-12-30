@@ -410,3 +410,9 @@
   - `WebTheme.swift`：`nightActive` 改读 `SharedStore.loadAppTheme()`，避开 `ThemeManager.shared.theme` 的 `@MainActor` 隔离报错。
 - 多轮纯排队超时（steps=0）后由自动重排守护接管，第 4 轮 `52567539737` 成功：Archive 编译、导出 IPA、上传产物全部通过。
 - 交付 IPA：`/workspace/CarRemote-1.30.0-车旁小羊精灵+动态视频壁纸.ipa`（`CarRemote-1.30.0-b317-20261229-1656-08bcefe.ipa`，45,360,030 bytes）。
+
+## 2026-12-30 安卓全局缩放 + 控车页布局对齐移植包（仅文档，不出 iOS 包）
+- 按用户录屏（iOS「我的 → 界面大小」100/95/90/85/80% 五档）与安卓 v3.2.2 `fragment_home.xml` 对照，产出安卓可直接接入的完整移植包。
+- 全局缩放：`UiScaleController.kt` + `ScaleHostFrameLayout.kt` + `UiScaleSettingsPage.kt`，与 iOS `applyUIScale`（bounds/transform 成对 + center 固定）同构，含安全区 1/scale 补偿、即时生效、持久化与一键恢复 100%。
+- 控车页布局：安卓车模区由 150/170dp（≈21% 屏高）对齐到 iOS 366pt/852pt（≈43%），按「逻辑屏高 × 0.43」动态计算，天空层 = 车模区 - 26dp，全幅出血 + 小羊内缩 16dp + 隐藏 car3dHint + 卡片间距/留白统一；附完整调整后 XML 与 diff。
+- 交付：`/workspace/CarRemote-安卓全局缩放+控车页布局-移植包.zip`；仓库副本 `docs/android-ui-scale/`。
