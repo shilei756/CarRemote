@@ -416,3 +416,10 @@
 - 全局缩放：`UiScaleController.kt` + `ScaleHostFrameLayout.kt` + `UiScaleSettingsPage.kt`，与 iOS `applyUIScale`（bounds/transform 成对 + center 固定）同构，含安全区 1/scale 补偿、即时生效、持久化与一键恢复 100%。
 - 控车页布局：安卓车模区由 150/170dp（≈21% 屏高）对齐到 iOS 366pt/852pt（≈43%），按「逻辑屏高 × 0.43」动态计算，天空层 = 车模区 - 26dp，全幅出血 + 小羊内缩 16dp + 隐藏 car3dHint + 卡片间距/留白统一；附完整调整后 XML 与 diff。
 - 交付：`/workspace/CarRemote-安卓全局缩放+控车页布局-移植包.zip`；仓库副本 `docs/android-ui-scale/`。
+
+## 2026-12-30 安卓照 iOS 留白对齐移植包（方向纠正重出版）
+- 用户澄清：目标是「让安卓照 iOS 留白大一点」，不是把 iOS 往安卓紧凑比例改，也不是靠全局缩小让一屏塞更多。上一版 `docs/android-ui-scale/` 方向有误，已重做。
+- 纠正要点：天空层 `340dp` 保持不动（iOS 同为 340pt，不再缩成 318dp）；`car3dHint` 保留；`carModelFrame marginTop 8dp` 保留；全局界面大小降级为独立可选附加项，默认 100% 即 iOS 留白基准。
+- 主改动（A）：车模区 150/170dp → 逻辑屏高 × 0.43（800dp 屏 → 344dp），同时用 `IosWhitespaceMetrics.carViewportParams()`（`&baseH=358&fit=0.55`）保证车模本体不随容器等比放大，多出的高度全部变成上下留白；卡片间距统一 12dp、内边距 14/14/16dp、大标题 15sp、全幅出血、小羊内缩 16dp。
+- 附加项（B）：保留与 iOS 同构的 5 档全局缩放；缩放时按逻辑屏高重算车模区，视觉留白比例恒等于 iOS 100%。
+- 交付：`/workspace/CarRemote-安卓照iOS留白放大+全局界面大小-移植包.zip`；仓库副本 `docs/android-ios-whitespace/`，提交 `036f03a` 之后。

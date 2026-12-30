@@ -1,0 +1,145 @@
+--- "fragment_home_\345\216\237\347\211\210.xml"	2026-12-30 15:48:25.497573815 +0800
++++ "fragment_home_\347\205\247iOS\347\225\231\347\231\275\347\211\210.xml"	2026-12-30 15:49:13.806804139 +0800
+@@ -99,19 +99,22 @@
+             android:id="@+id/carModelFrame"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp">
++            android:layout_marginStart="-16dp"
++            android:layout_marginEnd="-16dp"
++            android:layout_marginTop="8dp"
++            android:clipChildren="false">
+ 
+             <com.changan.kongche.ui.home.CarGLTextureView
+                 android:id="@+id/carGLView"
+                 android:layout_width="match_parent"
+-                android:layout_height="150dp"
++                android:layout_height="344dp"
+                 android:layout_gravity="center_horizontal" />
+ 
+             <!-- 云端 three.js 车模（默认），与本地 GL 车模二选一显示 -->
+             <com.changan.kongche.ui.home.CloudCarView
+                 android:id="@+id/cloudCarView"
+                 android:layout_width="match_parent"
+-                android:layout_height="170dp"
++                android:layout_height="344dp"
+                 android:layout_gravity="center_horizontal"
+                 android:visibility="gone" />
+ 
+@@ -119,7 +122,7 @@
+             <ImageView
+                 android:id="@+id/carFallbackImg"
+                 android:layout_width="match_parent"
+-                android:layout_height="90dp"
++                android:layout_height="189dp"
+                 android:layout_gravity="center"
+                 android:contentDescription="@string/car3d_hint"
+                 android:scaleType="fitCenter"
+@@ -161,6 +164,8 @@
+                 android:id="@+id/mascotSprite"
+                 android:layout_width="match_parent"
+                 android:layout_height="match_parent"
++                android:layout_marginStart="16dp"
++                android:layout_marginEnd="16dp"
+                 android:clickable="true" />
+         </FrameLayout>
+ 
+@@ -179,8 +184,9 @@
+             android:id="@+id/carStateTags"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="10dp"
+             android:gravity="center"
+-            android:minHeight="20dp"
++            android:minHeight="26dp"
+             android:orientation="horizontal" />
+ 
+         <!-- ===== 车辆状况卡（油量 / 续航 / 总里程 / 环境 / 胎压，扁平卡片） ===== -->
+@@ -188,11 +194,11 @@
+             android:id="@+id/statusCard"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="6dp"
++            android:layout_marginTop="12dp"
+             android:background="@drawable/bg_card"
+             android:orientation="vertical"
+             android:paddingHorizontal="16dp"
+-            android:paddingVertical="6dp">
++            android:paddingVertical="14dp">
+ 
+             <LinearLayout
+                 android:layout_width="match_parent"
+@@ -428,11 +434,11 @@
+             android:id="@+id/quickCard"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp"
++            android:layout_marginTop="12dp"
+             android:background="@drawable/bg_card"
+             android:orientation="vertical"
+             android:paddingHorizontal="8dp"
+-            android:paddingVertical="10dp">
++            android:paddingVertical="14dp">
+ 
+             <androidx.recyclerview.widget.RecyclerView
+                 android:id="@+id/quickGrid"
+@@ -456,11 +462,11 @@
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp"
++            android:layout_marginTop="12dp"
+             android:background="@drawable/bg_card"
+             android:orientation="vertical"
+             android:paddingHorizontal="14dp"
+-            android:paddingVertical="12dp">
++            android:paddingVertical="16dp">
+ 
+             <LinearLayout
+                 android:layout_width="match_parent"
+@@ -474,7 +480,7 @@
+                     android:includeFontPadding="false"
+                     android:text="@string/home_control_title"
+                     android:textColor="@color/ui_txt"
+-                    android:textSize="17sp"
++                    android:textSize="15sp"
+                     android:textStyle="bold" />
+ 
+                 <TextView
+@@ -553,11 +559,11 @@
+             android:id="@+id/locCard"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp"
++            android:layout_marginTop="12dp"
+             android:background="@drawable/bg_card"
+             android:orientation="vertical"
+             android:paddingHorizontal="14dp"
+-            android:paddingVertical="12dp">
++            android:paddingVertical="16dp">
+ 
+             <!-- 第一行：图标 + 地址（独占整行，不再被右侧按钮挤成省略号） -->
+             <LinearLayout
+@@ -665,11 +671,11 @@
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="8dp"
++            android:layout_marginTop="12dp"
+             android:background="@drawable/bg_card"
+             android:orientation="vertical"
+             android:paddingHorizontal="14dp"
+-            android:paddingVertical="12dp">
++            android:paddingVertical="16dp">
+ 
+             <TextView
+                 android:layout_width="wrap_content"
+@@ -677,7 +683,7 @@
+                 android:includeFontPadding="false"
+                 android:text="@string/home_more_title"
+                 android:textColor="@color/ui_txt"
+-                android:textSize="17sp"
++                android:textSize="15sp"
+                 android:textStyle="bold" />
+ 
+             <androidx.recyclerview.widget.RecyclerView

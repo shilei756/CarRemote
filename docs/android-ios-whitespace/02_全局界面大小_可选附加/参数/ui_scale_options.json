@@ -1,0 +1,30 @@
+{
+  "feature": "全局界面大小（对齐 iOS CarRemote 1.30.0 UIScalePage）",
+  "storage": {
+    "sharedPrefsName": "ui_scale_prefs",
+    "key": "ui_scale",
+    "type": "Float",
+    "default": 1.0,
+    "min": 0.5,
+    "max": 1.5
+  },
+  "options": [
+    { "scale": 1.00, "percent": "100%", "desc": "原始大小" },
+    { "scale": 0.95, "percent": "95%",  "desc": "略微紧凑" },
+    { "scale": 0.90, "percent": "90%",  "desc": "紧凑" },
+    { "scale": 0.85, "percent": "85%",  "desc": "更紧凑" },
+    { "scale": 0.80, "percent": "80%",  "desc": "最紧凑" }
+  ],
+  "algorithm": {
+    "ios": "window.bounds = screen / scale; window.transform = CGAffineTransform(scaleX: scale, y: scale); window.center = screenCenter",
+    "android": "ScaleHostFrameLayout.onMeasure: logicalW = physicalW / scale, logicalH = physicalH / scale; scaleX = scaleY = scale; pivot = (0, 0)",
+    "insetsCompensation": "系统栏 inset 除以 scale 后再向下分发，保证缩放后顶部不被状态栏压住",
+    "applyTiming": "即时生效（requestLayout，不重建 Activity），重启自动恢复",
+    "resetEntry": "恢复默认大小（100%）"
+  },
+  "settingsEntry": {
+    "title": "界面大小",
+    "subtitle": "整体缩放以一页显示更多内容",
+    "location": "我的 → 界面大小"
+  }
+}

@@ -1,0 +1,699 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  控车主页（iOS 风格）。
+  结构：天气天空层（固定背景）/ 降水层（全屏 overlay）/ Large Title 头部 /
+  车模与状态标注 / 车辆状态卡 / 快捷控车 / 车辆控制矩阵 / 位置卡 / 更多功能。
+  天气层与滚动内容解耦，均不拦截触摸。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent">
+
+    <!-- 天气天空层：固定顶部背景（高 340dp），不拦截触摸 -->
+    <com.changan.kongche.ui.home.WeatherSkyView
+        android:id="@+id/weatherSkyView"
+        android:layout_width="match_parent"
+        android:layout_height="340dp"
+        android:layout_gravity="top"
+        android:clickable="false" />
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/homeScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="16dp">
+
+        <!-- ===== iOS Large Title：车名 / 在线状态 / 退出 ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/carNameText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:text="逸动PLUS"
+                android:textColor="@color/ui_txt"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/carNameEdit"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/home_edit_car_name"
+                android:padding="5dp"
+                android:src="@drawable/ic_key"
+                app:tint="@color/icon_tint" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:id="@+id/statusChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp">
+
+                <View
+                    android:id="@+id/statusDot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_state_dot" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:includeFontPadding="false"
+                    android:text="@string/home_online"
+                    android:textColor="@color/ui_muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== 逸动 3D 车模（无边界：透明浮于背景之上，无卡片边框；可隐藏） ===== -->
+        <FrameLayout
+            android:id="@+id/carModelFrame"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+
+            <com.changan.kongche.ui.home.CarGLTextureView
+                android:id="@+id/carGLView"
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:layout_gravity="center_horizontal" />
+
+            <!-- 云端 three.js 车模（默认），与本地 GL 车模二选一显示 -->
+            <com.changan.kongche.ui.home.CloudCarView
+                android:id="@+id/cloudCarView"
+                android:layout_width="match_parent"
+                android:layout_height="170dp"
+                android:layout_gravity="center_horizontal"
+                android:visibility="gone" />
+
+            <!-- GL 不可用时的 2D 兜底，避免一片空白 -->
+            <ImageView
+                android:id="@+id/carFallbackImg"
+                android:layout_width="match_parent"
+                android:layout_height="90dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/car3d_hint"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+
+            <!-- 右上角：隐藏车模开关 -->
+            <ImageView
+                android:id="@+id/carModelToggle"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_mini_refresh"
+                android:contentDescription="@string/home_car_model_hide"
+                android:padding="7dp"
+                android:src="@drawable/ic_eye"
+                app:tint="@color/icon_tint" />
+
+            <!-- 右上角：车外展示 / 车内座舱视角 切换（仅 3D 车模可用时显示） -->
+            <TextView
+                android:id="@+id/carViewToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="5dp"
+                android:layout_marginEnd="42dp"
+                android:background="@drawable/bg_mini_refresh"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="11dp"
+                android:text="@string/car_view_exterior"
+                android:textColor="@color/ui_muted"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <!-- 车旁空位的小羊精灵：每次打开随机落位、左右飘动、气泡随机提示，不拦截车模手势 -->
+            <com.changan.kongche.ui.home.MascotSpriteView
+                android:id="@+id/mascotSprite"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="true" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/car3dHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="-6dp"
+            android:text="@string/car3d_hint"
+            android:textColor="@color/ui_faint"
+            android:textSize="11sp" />
+
+        <!-- 车况标注（异常红字 / 正常绿字） -->
+        <LinearLayout
+            android:id="@+id/carStateTags"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:minHeight="20dp"
+            android:orientation="horizontal" />
+
+        <!-- ===== 车辆状况卡（油量 / 续航 / 总里程 / 环境 / 胎压，扁平卡片） ===== -->
+        <LinearLayout
+            android:id="@+id/statusCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="6dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:text="@string/home_status_title"
+                    android:textColor="@color/ui_txt"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/refreshBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:background="@drawable/bg_mini_refresh"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:includeFontPadding="false"
+                    android:paddingHorizontal="10dp"
+                    android:text="@string/home_refresh"
+                    android:textColor="@color/ui_muted"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="bottom"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/fuelLevel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/ui_txt"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:includeFontPadding="false"
+                    android:text="@string/home_status_unit_l"
+                    android:textColor="@color/ui_muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/fuelPct"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginBottom="2dp"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/ui_faint"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/remainMileage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/ui_txt"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginBottom="2dp"
+                    android:includeFontPadding="false"
+                    android:text="@string/home_status_unit_km"
+                    android:textColor="@color/ui_muted"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- 油量双排点阵条：8dp高+2dp边距=10dp（v3.1.6 压缩基准）。
+                 ★ 后续微调点阵条时，只允许在「高度+上边距=11dp」这个总量内等量扣减，
+                   不得让车况卡总高再变，否则下方快捷控车按钮会位移；点击弹调色。 -->
+            <com.changan.kongche.ui.home.DotMatrixBar
+                android:id="@+id/fuelDotBar"
+                android:layout_width="160dp"
+                android:layout_height="8dp"
+                android:layout_marginTop="2dp" />
+
+            <!-- 最近一次行驶：里程 + 油耗，整行独占，绝不遮挡 -->
+            <TextView
+                android:id="@+id/tripOilText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/ui_muted"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/totalMileage"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_muted"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/tempLine"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_muted"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/batteryVoltage"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_green"
+                        android:textSize="11sp" />
+
+                    <!-- 电瓶电压双排点阵条：4dp高+1dp边距=5dp（v3.1.6 压缩基准）。
+                         ★ 同上：微调只在「高度+上边距=6dp」总量内等量扣减；点击弹调色。 -->
+                    <com.changan.kongche.ui.home.DotMatrixBar
+                        android:id="@+id/batteryDotBar"
+                        android:layout_width="120dp"
+                        android:layout_height="4dp"
+                        android:layout_marginTop="1dp" />
+
+                    <TextView
+                        android:id="@+id/updateTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_faint"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="56dp"
+                    android:layout_height="56dp">
+
+                    <ImageView
+                        android:id="@+id/topCarImg"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="10dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="4dp"
+                        android:contentDescription="@string/status_tyre"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/tpLF"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start|top"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tpRF"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end|top"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tpLR"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start|bottom"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tpRR"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end|bottom"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== 快捷控车：圆角卡 + 可自定义的 iOS 圆形按钮（最多 4 个） ===== -->
+        <LinearLayout
+            android:id="@+id/quickCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="10dp">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/quickGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false" />
+
+            <TextView
+                android:id="@+id/quickEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingVertical="10dp"
+                android:text="@string/home_quick_empty"
+                android:textColor="@color/ui_faint"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- ===== 车辆控制矩阵 ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:text="@string/home_control_title"
+                    android:textColor="@color/ui_txt"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/acTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/home_ac_title_new"
+                    android:textColor="@color/ui_faint"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <!-- 空调版本切换：iOS 分段控件 -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_seg"
+                    android:orientation="horizontal"
+                    android:padding="2dp">
+
+                    <TextView
+                        android:id="@+id/acModeNew"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_seg_thumb"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/home_ac_mode_new"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/acModeOfficial"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/home_ac_mode_official"
+                        android:textColor="@color/ui_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/ctrlGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:nestedScrollingEnabled="false" />
+
+            <!-- 有隐藏按钮时提示入口，避免用户以为功能没了 -->
+            <TextView
+                android:id="@+id/ctrlHiddenHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@color/ios_blue_soft"
+                android:ellipsize="end"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="7dp"
+                android:singleLine="true"
+                android:textColor="@color/ui_blue"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- ===== 位置卡（默认打码，点一下显示；点击卡片放大查看） ===== -->
+        <LinearLayout
+            android:id="@+id/locCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <!-- 第一行：图标 + 地址（独占整行，不再被右侧按钮挤成省略号） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_ctrl_btn"
+                    android:contentDescription="@string/home_nav"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_loc_pin"
+                    app:tint="@color/icon_tint" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/locCardAddress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="@string/home_loc_loading"
+                        android:textColor="@color/ui_txt"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/locCardSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="--"
+                        android:textColor="@color/ui_faint"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                android:id="@+id/locEyeBtn"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_mini_refresh"
+                android:contentDescription="@string/home_loc_loading"
+                android:padding="8dp"
+                android:src="@drawable/ic_eye"
+                app:tint="@color/icon_tint" />
+            </LinearLayout>
+
+            <!-- 第二行：提示 + 刷新 / 详情，地址不再被遮挡 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:text="@string/loc_card_hint"
+                    android:textColor="@color/ui_faint"
+                    android:textSize="11sp" />
+
+                <TextView
+                android:id="@+id/locRefreshBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_mini_refresh"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="@string/home_refresh_short"
+                android:textColor="@color/ui_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/locCardNav"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_btn_blue"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="@string/loc_card_detail"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== 更多功能 ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:text="@string/home_more_title"
+                android:textColor="@color/ui_txt"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/moreGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:nestedScrollingEnabled="false" />
+        </LinearLayout>
+    </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <!-- 降水层：全屏覆盖（雨雪 + 车况栏落点特效），不拦截触摸 -->
+    <com.changan.kongche.ui.home.WeatherPrecipitationView
+        android:id="@+id/weatherPrecipView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false" />
+</FrameLayout>
