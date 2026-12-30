@@ -473,3 +473,9 @@
   - 互动：`pokeInteraction()` 戳小羊随机 `.tummyHold/.giggle/.jumpJoy/.spin/.sleepyYawn/.heart`，附带趣味气泡与 `.interaction` 分类同音色语音；开屏 `.greeting`；控车结果 `.cheer/.facepalm`。
 - 语音开关：`AppSettings` 新增 `voiceEnabled`、`openingVoiceEnabled`、`commandVoiceEnabled`、`otherVoiceEnabled`（默认全开，兼容旧存档）；`VoiceAnnouncementCenter.AnnouncementCategory` 按分类过滤；「我的」新增「语音播报」总开关与三个子开关，保存即发 `.voiceSettingsDidChange` 停止当前播报。主控 toast 归入 `.command`，开屏汇报归入 `.opening`，其他页面与戳小羊归入 `.general/.interaction`。
 - 版本 1.34.0(167) → 1.35.0(168)。
+
+## 2026-12-31 1.35.0 春节彩蛋（农历除夕~初七换装 + 分日期同音色祝福）
+- 新增 `SpringFestivalEasterEgg.swift`：用系统 `Calendar(identifier: .chinese)` + `Asia/Shanghai` 时区读取农历，自动识别腊月最后一天（29/30 按当月实际天数）为除夕，正月初一 00:00~00:59 为「新年」，初一~初七逐日祝福；闰月不误判，无需联网。
+- 新增 9 条同音色神经祝福语音（`spring_chuxi` / `spring_xinnian` / `spring_chuyi` ~ `spring_chuqi`），`zh-CN-XiaoxiaoNeural` +10%/+30Hz，与原 8 条及 350 条短语库完全一致，写入 `voice_phrases.json`（现 359 条），整段命中本地 MP3 零延迟。
+- 开屏首次汇报置顶春节祝福文字气泡 + 拜年动作 + 语音（受「开屏语音播报」开关控制）；跨过除夕 0 点 / 逐日切回前台时自动播报当日祝福。
+- `MascotSpriteView` 春节整套换装：红棉袄（白毛领、金盘扣、红袖口、胸前金「福」、小红靴）+ 红瓜皮帽金绒球 + **左手红纸金字对联（新春平安）** + **右手竹竿绑鞭炮串（含金色引线火花）**；新增 `.coupletWave`（举对联拜年）与 `.firecrackerPop`（鞭炮噼啪+捂耳朵+金花红纸屑）动作，并入天气轮播与无聊动作池。

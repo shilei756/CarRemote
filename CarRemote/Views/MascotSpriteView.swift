@@ -1084,6 +1084,14 @@ struct MascotSpriteView: UIViewRepresentable {
             for y in [CGFloat(9), CGFloat(15), CGFloat(21)] {
                 fillEllipse(ctx, cx: 0, cy: y, rx: 1.8, ry: 1.8, color: gold)
             }
+            // 红袖口 + 胸前金色「福」字 + 小红靴，凑齐整套拜年装
+            fillEllipse(ctx, cx: -16, cy: 10, rx: 5, ry: 6, color: red)
+            fillEllipse(ctx, cx: 16, cy: 10, rx: 5, ry: 6, color: red)
+            NSString(string: "福").draw(in: CGRect(x: -6, y: 5, width: 12, height: 11),
+                                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5),
+                                                         .foregroundColor: gold])
+            fillEllipse(ctx, cx: -8, cy: 28, rx: 5, ry: 3, color: deepRed)
+            fillEllipse(ctx, cx: 8, cy: 28, rx: 5, ry: 3, color: deepRed)
             // 2. 红色瓜皮帽 + 金绒球
             let hat = CGMutablePath()
             hat.move(to: CGPoint(x: -13, y: -23))
