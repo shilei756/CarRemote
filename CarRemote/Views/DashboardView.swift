@@ -77,6 +77,8 @@ struct DashboardView: View {
     @State private var nameDraft = ""
     @State private var refreshFeedback: RefreshFeedback?
     @State private var queryingStatus = false
+    /// v3.3.1：每次进入 App 只做一次小羊语音 + 文字首次汇报
+    @State private var didOpeningReport = false
     /// 1.13.1：控车页滚动状态，驱动 3D 车模滚动时暂停渲染，根治掉帧
     @StateObject private var scrollMonitor = ScrollActivityMonitor()
     /// 1.15.7：手机实时天气（定位 + Open-Meteo），驱动车模太阳/乌云/雨/雪场景
@@ -338,10 +340,18 @@ struct DashboardView: View {
                 .compatHeight260Detent()
             }
             .toast(viewModel.toast)
+            .task {
+                await runOpeningReportIfNeeded()
+            }
+            .compatOnChange(of: refreshFeedback?.text) { text in
+                if let text, !text.isEmpty {
+                    VoiceAnnouncementCenter.shared.speak(text)
+                }
+            }
             .compatOnChange(of: viewModel.toast) { newValue in
                 if newValue != nil {
                     Task {
-                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        try? await Task.sleep(nanoseconds: 5_000_000_000)
                         viewModel.toast = nil
                     }
                 }
@@ -417,6 +427,41 @@ struct DashboardView: View {
                     message: "下拉刷新，或点击右上角按钮重新获取"
                 )
             }
+        }
+    }
+
+    // MARK: - v3.3.1 打开 App 首次汇报（小羊语音包 + 两段文字气泡）
+
+    private func runOpeningReportIfNeeded() async {
+        guard !didOpeningReport else { return }
+        didOpeningReport = true
+        var lastTrip: TripRecord? = nil
+        if let credentials = appState.credentials,
+           let token = credentials.accessToken, !token.isEmpty {
+            let carId = SharedStore.loadCachedCarId(for: credentials.phone) ?? ""
+            if !carId.isEmpty {
+                let df = DateFormatter()
+                df.dateFormat = "yyyy-MM-dd"
+                df.locale = Locale(identifier: "en_US_POSIX")
+                let end = Date()
+                let start = Calendar.current.date(byAdding: .day, value: -29, to: end) ?? end
+                let trips = try? await HistoryService.trips(
+                    carId: carId, accessToken: token,
+                    startDate: df.string(from: start), endDate: df.string(from: end)
+                )
+                lastTrip = trips?.max { ($0.startTime) < ($1.startTime) }
+            }
+        }
+        let report = MascotTipProvider.openingReport(
+            status: appState.status,
+            lastTrip: lastTrip,
+            tankCapacityL: settings.tankCapacityL
+        )
+        await MainActor.run {
+            NotificationCenter.default.post(
+                name: .mascotOpeningReport, object: nil,
+                userInfo: ["report": report]
+            )
         }
     }
 
@@ -1134,12 +1179,12 @@ struct DashboardView: View {
 
         appState.errorMessage = nil
         withAnimation(.easeInOut(duration: 0.2)) {
-            refreshFeedback = RefreshFeedback(text: "正在刷新车况…", kind: .loading)
+            refreshFeedback = RefreshFeedback(text: "正在为你刷新最新车况，请稍候几秒～", kind: .loading)
         }
         await appState.refreshStatus()
         let failure = appState.errorMessage ?? ""
         let result = RefreshFeedback(
-            text: failure.isEmpty ? "车况已刷新" : "刷新失败：\(failure)",
+            text: failure.isEmpty ? "车况已刷新，油量、续航与门窗状态都是最新数据～" : "车况刷新失败：\(failure)。请检查网络或稍后重试～",
             kind: failure.isEmpty ? .success : .failure
         )
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -1162,13 +1207,13 @@ struct DashboardView: View {
         defer { queryingStatus = false }
 
         withAnimation(.easeInOut(duration: 0.2)) {
-            refreshFeedback = RefreshFeedback(text: "正在查询车况，请稍候…", kind: .loading)
+            refreshFeedback = RefreshFeedback(text: "正在唤醒车机查询最新车况，车辆位置与状态即将更新～", kind: .loading)
         }
 
         let outcome = await viewModel.queryVehicleCondition()
 
         let result = RefreshFeedback(
-            text: outcome.ok ? outcome.message : "查询失败：\(outcome.message)",
+            text: outcome.ok ? "\(outcome.message) 车况查询已送达～" : "车况查询失败：\(outcome.message)。请确认车辆在线后再试～",
             kind: outcome.ok ? .success : .failure
         )
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {

@@ -138,6 +138,8 @@ final class DashboardViewModel: ObservableObject {
         guard let appState, let credentials = appState.credentials else { return }
         executingCommand = command
         let channel = channel ?? SharedStore.loadACChannel()
+        // v3.3.1：下发即给「语音 + 文字」执行中反馈，不再静默等待
+        toast = "正在执行「\(command.displayName)」指令，车机响应需要几秒钟，请稍候～"
         Task {
             defer { executingCommand = nil }
             do {
@@ -158,7 +160,7 @@ final class DashboardViewModel: ObservableObject {
                     await appState.refreshStatus()
                 }
             } catch {
-                toast = "❌ \(command.displayName)失败：\(error.localizedDescription)"
+                toast = "❌ 「\(command.displayName)」执行失败：\(error.localizedDescription)。请确认网络与登录状态，或稍后再试一次～"
             }
         }
     }
@@ -206,25 +208,50 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
+    /// v3.3.1：所有指令结果均做「语音 + 文字」丰富播报，失败原文完整保留并附建议。
     private func toastText(
         command: CarCommand, result: CommandResult,
         temperature: Int? = nil, windLevel: Int? = nil, channel: ACChannel? = nil
     ) -> String {
-        let route = channel.map { "[\($0.rawValue)] " } ?? ""
+        let routeName: String
+        switch channel {
+        case .official: routeName = "官方直连"
+        case .open:     routeName = "开放平台"
+        case .native:   routeName = "原生通道"
+        case nil:       routeName = ""
+        }
+        let route = routeName.isEmpty ? "" : "[\(routeName)] "
+
         if result.ok {
-            if command == .oneKeyLock { return "✅ \(result.message)" }
+            if command == .oneKeyLock {
+                return "✅ 执行成功：\(result.message)。已为你一键锁好车门并关闭车窗，出行更安心～"
+            }
             if command == .openAir {
                 var detail: [String] = []
-                if let temperature { detail.append("\(temperature)°C") }
+                if let temperature { detail.append("设定 \(temperature) 摄氏度") }
                 if let windLevel { detail.append("\(windLevel) 档风") }
-                let suffix = detail.isEmpty ? "" : "（\(detail.joined(separator: " · "))）"
-                return "✅ \(route)开空调指令已发送\(suffix)"
+                let suffix = detail.isEmpty ? "" : "，\(detail.joined(separator: "、"))"
+                return "✅ \(route)开启空调指令已发送执行成功\(suffix)，车机正在响应，稍后车内就会凉快起来～"
             }
-            if command == .closeAir { return "✅ \(route)关空调指令已发送" }
-            return "✅ \(command.displayName)指令已发送"
+            if command == .closeAir {
+                return "✅ \(route)关闭空调指令已发送执行成功，车机正在响应～"
+            }
+            let hint: String
+            switch command {
+            case .unlock:      hint = "请留意车辆灯光或解锁提示音"
+            case .lock:        hint = "请确认车门已落锁"
+            case .startEngine: hint = "发动机即将启动，请注意周边安全"
+            case .stopEngine:  hint = "车辆将逐步熄火断电"
+            case .openTrunk:   hint = "请确认后备箱周围无障碍物"
+            case .findCar:     hint = "车辆会闪灯鸣笛，方便你定位"
+            default:           hint = "车机正在响应，请稍候片刻"
+            }
+            return "✅ 「\(command.displayName)」指令已发送执行成功，\(hint)～"
         }
-        if command == .oneKeyLock { return "❌ \(result.message)" }
-        return "❌ \(route)\(command.displayName)失败：\(result.message)"
+        if command == .oneKeyLock {
+            return "❌ 一键锁车执行失败：\(result.message)。建议检查车机是否在线，或稍后重试～"
+        }
+        return "❌ 「\(command.displayName)」执行失败：\(result.message)。建议确认车辆在线或网络正常后再试一次～"
     }
 
     // MARK: - 空调模式

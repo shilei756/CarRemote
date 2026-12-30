@@ -33,7 +33,7 @@ struct CarWrapView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(WebTheme.blue)
-                    Text("选择涂装后，本地与云端车模会同步切换。车皮全部由云端下发，新增 / 改色无需更新安装包；首次联网会自动下载，之后离线也能用。")
+                    Text("选择涂装后，云端车模会实时切换。车皮全部由云端下发，新增 / 改色无需更新安装包；首次联网会自动下载，之后离线也能用。")
                         .font(.system(size: 12))
                         .foregroundStyle(WebTheme.faint)
                 }

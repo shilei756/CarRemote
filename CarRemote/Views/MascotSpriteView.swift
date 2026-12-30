@@ -129,6 +129,88 @@ enum MascotTipProvider {
             || dw.leftRearWindowOpen || dw.rightRearWindowOpen
             || dw.sunroofOpen || dw.trunkUnlocked || dw.hoodUnlocked
     }
+
+    // MARK: - v3.3.1 主控反馈气泡（逐字对齐安卓 MascotTipProvider.actionTip）
+
+    static func actionTip(_ message: String) -> String {
+        if message.hasPrefix("正在执行「") { return "好嘞～\(message)" }
+        if message.contains("执行成功") { return "咩～\(message)，交给我准没错～" }
+        if message.contains("失败") { return "哎呀～\(message)，我帮你记下了，要不再试一次咩～" }
+        if message.contains("正在执行上一条指令") { return "稍等一下咩～\(message)" }
+        return "咩～\(message)"
+    }
+
+    // MARK: - v3.3.1 首次汇报（真实数据：胎压整体结论 / 油量 / 上次行程，不报天气）
+
+    struct OpeningReport {
+        let text: String
+        let textFollow: String?
+        let voice: [MascotVoicePlayer.Segment]
+    }
+
+    static func openingReport(status s: CarStatus?, lastTrip: TripRecord?, tankCapacityL: Double) -> OpeningReport {
+        var headParts: [String] = []
+        var tripParts: [String] = []
+        var textExtra: [String] = []
+        var tailRaw: String? = nil
+
+        // 1. 胎压：只报整体结论，不逐条报四个数值
+        let pressures = s?.tirePressures ?? []
+        if !pressures.isEmpty {
+            let abnormal = pressures.contains { p in
+                guard let v = p.valueKPa, v > 0 else { return false }
+                return v < 220 || v > 300
+            }
+            if abnormal {
+                headParts.append("四条胎压有点不对劲")
+                textExtra.append("快去检查一下哦")
+                tailRaw = "lamb_voice_tyre_bad"
+            } else {
+                headParts.append("四条胎压都正常")
+            }
+        }
+
+        // 2. 油量剩余升数（与车况卡同口径）
+        if let fuel = s?.fuelLeftLiters {
+            let pct = fuel / max(tankCapacityL, 1) * 100
+            headParts.append("油箱还剩 \(fmt(fuel)) 升")
+            if pct < 20, tailRaw == nil {
+                textExtra.append("该带我加餐啦")
+                tailRaw = "lamb_voice_fuel_low"
+            }
+        }
+
+        // 3. 上次行驶里程与均速
+        if let trip = lastTrip {
+            if let mileage = trip.mileage { tripParts.append("上次跑了 \(fmt(mileage)) 公里") }
+            if let speed = trip.avgSpeed {
+                tripParts.append("均速 \(fmt(speed)) 码")
+                if speed > 100 {
+                    textExtra.append("哎呀，市区开那么快，你是要起飞啊？今天可一定要慢一点哦～")
+                    tailRaw = "lamb_voice_fast"
+                } else if tailRaw == nil {
+                    tailRaw = "lamb_voice_steady"
+                }
+            }
+            if (trip.mileage ?? 0) >= 150 {
+                tripParts.append("长途漫漫，辛苦你啦，记得歇一歇哦")
+            }
+        }
+
+        if headParts.isEmpty && tripParts.isEmpty {
+            headParts.append("车况都挺好，今天也要平安出行哦")
+        }
+        let text = headParts.isEmpty ? "咩～主人，先听听今天的情况哈～"
+                                     : "咩～" + headParts.joined(separator: "，") + "～"
+        let followList = tripParts + textExtra
+        let textFollow = followList.isEmpty ? nil : (followList.joined(separator: "，") + "～")
+
+        var voice: [MascotVoicePlayer.Segment] = [.raw("lamb_voice_intro")]
+        let numbers = (headParts + tripParts).joined(separator: "，") + "咩～"
+        voice.append(.speech(numbers))
+        voice.append(.raw(tailRaw ?? "lamb_voice_mood"))
+        return OpeningReport(text: text, textFollow: textFollow, voice: voice)
+    }
 }
 
 // MARK: - 精灵画布（CoreGraphics 逐项对齐安卓 MascotSpriteView.kt）
@@ -146,6 +228,8 @@ struct MascotSpriteView: UIViewRepresentable {
         v.weather = weather
         v.setTip(MascotTipProvider.nextTip(status: status, weather: weather))
         v.onTap = { [weak v] in
+            MascotVoicePlayer.stop()
+            v?.cancelFollow()
             v?.showNextTip()
             onTap?()
         }
@@ -196,6 +280,7 @@ struct MascotSpriteView: UIViewRepresentable {
         private var bubbleAlpha: CGFloat = 1
         private let bubbleDuration: CFTimeInterval = 9.0
         private let bubbleFade: CFTimeInterval = 0.7
+        private var followWork: DispatchWorkItem?
 
         private var curX: CGFloat = 0
         private var curY: CGFloat = 0
@@ -221,12 +306,62 @@ struct MascotSpriteView: UIViewRepresentable {
                 self, selector: #selector(appWillEnterForeground),
                 name: UIApplication.willEnterForegroundNotification, object: nil
             )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(onActionTip(_:)),
+                name: .mascotActionTip, object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(onOpeningReport(_:)),
+                name: .mascotOpeningReport, object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(onCancelReport),
+                name: .mascotCancelReport, object: nil
+            )
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-        deinit { NotificationCenter.default.removeObserver(self) }
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+            followWork?.cancel()
+            MascotVoicePlayer.stop()
+        }
 
-        @objc private func appDidEnterBackground() { displayLink?.isPaused = true }
+        @objc private func appDidEnterBackground() {
+            displayLink?.isPaused = true
+            cancelFollow()
+            MascotVoicePlayer.stop()
+        }
         @objc private func appWillEnterForeground() { displayLink?.isPaused = false }
+
+        @objc private func onActionTip(_ note: Notification) {
+            guard let text = note.userInfo?["text"] as? String, !text.isEmpty else { return }
+            cancelFollow()
+            setTip(text)
+        }
+
+        @objc private func onOpeningReport(_ note: Notification) {
+            guard let report = note.userInfo?["report"] as? MascotTipProvider.OpeningReport else { return }
+            cancelFollow()
+            setTip(report.text)
+            if let follow = report.textFollow, !follow.isEmpty {
+                let work = DispatchWorkItem { [weak self] in
+                    self?.setTip(follow)
+                }
+                followWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+            }
+            MascotVoicePlayer.enqueue(report.voice)
+        }
+
+        @objc private func onCancelReport() {
+            cancelFollow()
+            MascotVoicePlayer.stop()
+        }
+
+        func cancelFollow() {
+            followWork?.cancel()
+            followWork = nil
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -248,6 +383,8 @@ struct MascotSpriteView: UIViewRepresentable {
         func stop() {
             displayLink?.invalidate()
             displayLink = nil
+            cancelFollow()
+            MascotVoicePlayer.stop()
         }
 
         func setPaused(_ paused: Bool) {

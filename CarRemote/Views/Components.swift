@@ -285,8 +285,11 @@ struct CarVisualView: View {
     }
 }
 
-// MARK: - 轻提示（网页版 toast：右上滑入，红/绿底色）
+// MARK: - 全 App 统一「语音 + 文字」播报（v3.3.1：所有 toast 自动播报）
 
+/// 每条文字提示出现时同步进行中文语音播报，内容更丰富也不怕错过。
+/// 语音由 VoiceAnnouncementCenter 串行队列驱动，切后台立即停播；
+/// 文字保留红/绿状态区分，并支持多行长文案与无障碍朗读。
 struct ToastModifier: ViewModifier {
     let message: String?
     var isError = false
@@ -294,24 +297,40 @@ struct ToastModifier: ViewModifier {
     func body(content: Content) -> some View {
         ZStack(alignment: .top) {
             content
-            if let message {
-                HStack(spacing: 6) {
+            if let message, !message.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
                     Image(systemName: isError ? "xmark.circle.fill" : "checkmark.circle.fill")
                         .font(.system(size: 14))
+                        .padding(.top, 1)
                     Text(message)
                         .font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
+                .frame(maxWidth: UIScreen.main.bounds.width - 32, alignment: .leading)
                 .background(isError ? Color(hex: 0xdc2626) : Color(hex: 0x059669))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 6)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(message)
             }
         }
         .animation(.spring(response: 0.35), value: message)
+        .compatOnChange(of: message) { newValue in
+            if let text = newValue, !text.isEmpty {
+                VoiceAnnouncementCenter.shared.speak(text)
+                NotificationCenter.default.post(
+                    name: .mascotActionTip,
+                    object: nil,
+                    userInfo: ["text": MascotTipProvider.actionTip(text)]
+                )
+            }
+        }
     }
 }
 

@@ -250,6 +250,7 @@ struct CarPlateView: View {
 
     private func showToast(_ text: String) {
         toastText = text
+        VoiceAnnouncementCenter.shared.speak(text)
         toastTask?.cancel()
         let task = DispatchWorkItem { toastText = nil }
         toastTask = task

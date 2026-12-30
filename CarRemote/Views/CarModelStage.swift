@@ -564,8 +564,12 @@ struct CarVisual3DStage: View {
     /// 1.8.0：3D / 2D 档位持久化。换模型车型切「座舱 / 车辆」会重建整个舞台
     /// 实例，@State 会丢档位，导致从座舱返回时莫名跳回 3D。
     @AppStorage("carStageUse2D") private var stageUse2D = false
-    /// 1.15.5：云端 3D 车模开关（three.js 长焦显大 + 不占包体）。与 SharedStore.cloudCar3D 同键。
-    @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
+    /// v3.3.1：已取消云端/本地车模切换，正式版仅保留云端渲染（CAKOCHE 非主包维持原逻辑）。
+    #if CAKOCHE
+    private let allowsLocalCarModel = true
+    #else
+    private let allowsLocalCarModel = false
+    #endif
     /// 加载失败仅本次运行回退 2D，不写持久化档位，避免一次失败长期锁在 2D。
     @State private var failedFallback2D = false
     /// 只读：档位由持久化的 stageUse2D 与本次运行失败回退共同决定。
@@ -654,10 +658,8 @@ struct CarVisual3DStage: View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 Group {
-                    // 1.15.5：云端 3D 车模（three.js 长焦显大、流畅、不占包体）。
-                    // 仅车外视角启用；座舱第一视角仍需本地 RealityKit 的车内相机控制。
-                    // 车型代号从 glb 文件名取（c211.glb → C211，viewer.js 内部已做大小写/代号映射）。
-                    if cloudCar3D && show3D && !cockpitInterior && !cockpitOverride,
+                    // v3.3.1：不再有本地车模分支，统一云端 three.js
+                    if show3D && !cockpitInterior && !cockpitOverride,
                        let name = activeModelName, name.hasSuffix(".glb") {
                         ZStack {
                             // 1.27.4：快照只在「3D 尚未就绪」时作为占位出现；
@@ -695,7 +697,8 @@ struct CarVisual3DStage: View {
                     }
                     // 座舱态一律启用座舱专用模型（可能是白逸动 c211），
                     // 车外态才用车型自己的 3D 资产；无资产时回退 2D 车图。
-                    else if show3D && !model.loadFailed, let name = activeModelName {
+                    // v3.3.1：正式版 allowsLocalCarModel=false，本地 RealityKit 车模彻底关闭
+                    else if allowsLocalCarModel && show3D && !model.loadFailed, let name = activeModelName {
                         ZStack {
                             CarModel3DRepresentable(state: model, modelName: name,
                                                     verticalPanRotates: isGLBModel && !(cockpitInterior || cockpitOverride),

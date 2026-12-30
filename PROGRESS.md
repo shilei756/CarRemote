@@ -423,3 +423,11 @@
 - 主改动（A）：车模区 150/170dp → 逻辑屏高 × 0.43（800dp 屏 → 344dp），同时用 `IosWhitespaceMetrics.carViewportParams()`（`&baseH=358&fit=0.55`）保证车模本体不随容器等比放大，多出的高度全部变成上下留白；卡片间距统一 12dp、内边距 14/14/16dp、大标题 15sp、全幅出血、小羊内缩 16dp。
 - 附加项（B）：保留与 iOS 同构的 5 档全局缩放；缩放时按逻辑屏高重算车模区，视觉留白比例恒等于 iOS 100%。
 - 交付：`/workspace/CarRemote-安卓照iOS留白放大+全局界面大小-移植包.zip`；仓库副本 `docs/android-ios-whitespace/`，提交 `036f03a` 之后。
+
+## 2026-12-30 v3.3.1 全 App 语音+文字播报、小羊神经语音包、移除本地车模
+- 依据另一账号安卓 v3.3.1 更新包（14 变更文件 + 8 条神经语音 mp3 + iOS 对齐规格），同步落地 iOS 并扩展：
+- **全 App 播报语音 + 文字**：新增 `CarRemote/Services/VoiceAnnouncementCenter.swift`（AVSpeechSynthesizer 中文队列，rate 0.54 / pitch 1.28，unit/emoji/通道净化，切后台停播、generation 防旧回调串音）；`Components.swift` 的 `ToastModifier` 自动对所有 `.toast(...)` 播报并转发小羊气泡；`CarPlateView` 内建 toast 与 `DashboardView.refreshFeedback` 一并接入。
+- **播报内容更丰富**：`DashboardViewModel.toastText` 与 `run` 增加「正在执行、执行成功、具体参数/通道、失败原因原文 + 建议」；刷新/查询车况反馈同步丰富。
+- **小羊 v3.3.1 对齐**：8 条 mp3 导入 `CarRemote/Resources/Voice/`；`MascotVoicePlayer` 队列（Raw + TTS）与 `MascotTipProvider.actionTip/openingReport` 按安卓逐字落地；首次汇报取实时车况胎压整体结论、油量升数、近 30 天最新行程里程/均速，播报不报天气，气泡两段接续 4.5s，点击小羊取消接续并停播。
+- **去掉本地车模与切换入口**：`SettingsView` 删除「车模引擎」开关；`CarModelStage` 正式版 `allowsLocalCarModel=false` 仅云端 three.js；`SharedStore.cloudCar3D` 固定 true 兼容旧存档；车皮文案同步。
+- 版本 1.30.0(163) → **1.31.0(164)**。

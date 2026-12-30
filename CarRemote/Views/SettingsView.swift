@@ -12,8 +12,6 @@ struct SettingsView: View {
     @State private var settings: AppSettings = SharedStore.loadSettings()
     /// 1.27：车牌摘要（与 3D 车模实时联动）
     @State private var plateConfig: CarPlateConfig = CarPlateConfig.load()
-    /// 1.15.9：云端/本地车模切换（与 CarModelStage 同键；默认云端更流畅）
-    @AppStorage("carremote.cloudCar3D") private var cloudCar3D = true
     // 1.11.3：「切换车型」默认折叠，点标题展开，只列车名不显示 2D 车图
     @State private var carModelExpanded = false
     @State private var showLogoutConfirm = false
@@ -272,21 +270,7 @@ struct SettingsView: View {
             }
             .accessibilityLabel("车牌设置，当前\(plateConfig.summary)")
             rowDivider
-            // 1.16.1：正式版控车页默认就是 3D 车模（无 2D 档），原「3D 车模」开关已失效，移除。
-            if CarModelStyle.yidong.has3DModel {
-                // 原「3D/2D 切换」入口现为「云端/本地车模」切换。
-                // 云端：three.js 长焦显大、流畅、不占包体（默认）；本地：RealityKit 逐扇车门车窗联动。
-                actionRow(symbol: cloudCar3D ? "icloud.fill" : "iphone", tint: WebTheme.purple,
-                          title: "车模引擎", subtitle: cloudCar3D ? "云端渲染，更流畅（默认）" : "本地渲染，车门车窗逐扇联动",
-                          trailing: {
-                    Text(cloudCar3D ? "云端" : "本地")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(WebTheme.blue)
-                }) {
-                    withAnimation(.easeInOut(duration: 0.2)) { cloudCar3D.toggle() }
-                }
-                rowDivider
-            }
+            // v3.3.1：已移除本地车模与「云端/本地」切换入口，正式版统一云端 three.js 渲染
             // 1.16.1：天气效果预览（仅站主可见）——真机查看全部 6 种天气，默认「自动跟随实时」。
             if appState.credentials?.phone == APIConfig.ownerPhone {
                 linkRow(symbol: "cloud.sun.fill", tint: Color.cyan,
