@@ -7,14 +7,16 @@ import UIKit
 /// 音色与用户提供的 8 条小羊神经语音完全一致：
 /// Edge TTS `zh-CN-XiaoxiaoNeural`，语速 +10%、音调 +30Hz（可爱童声）。
 /// 所有新增播报优先从 `voice_phrases.json` 短语库匹配同音色 mp3 顺序播放；
-/// 仅当遇到库未覆盖的任意原文（如服务端原始报错）时才降级系统 TTS。
+/// 库外任意文字用 `NeuralVoiceOnlineSynthesizer` 联网实时合成同音色并缓存；
+/// 仅彻底断网时才降级系统 TTS。
 final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
 
     static let shared = VoiceAnnouncementCenter()
 
     enum Segment {
-        case raw(String)      // mp3 文件名（不含扩展名）
-        case speech(String)   // 兜底：系统 TTS
+        case raw(String)          // 本地预生成同音色 mp3 文件名
+        case neuralOnline(String) // 库外任意文字：在线同音色神经合成并缓存
+        case speech(String)       // 兜底：离线且在线合成失败时的系统 TTS
     }
 
     private struct QueueItem {
@@ -133,28 +135,25 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
                 pump()
                 return
             }
+            play(rawURL: url, item: item, gen: gen)
+
+        case .neuralOnline(let text):
             busy = true
             generationAtLastStart = gen
-            currentOnFinish = item.onFinish
-            let avItem = AVPlayerItem(url: url)
-            audioPlayer.removeAllItems()
-            audioPlayer.insert(avItem, after: nil)
-            if let token = itemToken { NotificationCenter.default.removeObserver(token) }
-            itemToken = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime, object: avItem, queue: .main
-            ) { [weak self] _ in
-                guard let self, self.generation == gen else { return }
-                self.afterCurrent(item.onFinish)
+            Task {
+                let url = await NeuralVoiceOnlineSynthesizer.shared.synthesize(text)
+                await MainActor.run {
+                    guard self.generation == gen else { return }
+                    if let url {
+                        self.play(rawURL: url, item: item, gen: gen)
+                    } else {
+                        // 离线或在线服务不可达：降级系统 TTS，仍保留完整文字播报
+                        self.busy = false
+                        self.queue.insert(QueueItem(segment: .speech(text), onFinish: item.onFinish), at: 0)
+                        self.pump()
+                    }
+                }
             }
-            // 播放失败的兜底（损坏/格式不支持）
-            fallbackWork?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.generation == gen, self.busy else { return }
-                self.afterCurrent(item.onFinish)
-            }
-            fallbackWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
-            audioPlayer.play()
 
         case .speech(let text):
             let u = AVSpeechUtterance(string: text)
@@ -178,6 +177,31 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
             fallbackWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + expected, execute: work)
         }
+    }
+
+    private func play(rawURL url: URL, item: QueueItem, gen: Int) {
+        busy = true
+        generationAtLastStart = gen
+        currentOnFinish = item.onFinish
+        let avItem = AVPlayerItem(url: url)
+        audioPlayer.removeAllItems()
+        audioPlayer.insert(avItem, after: nil)
+        if let token = itemToken { NotificationCenter.default.removeObserver(token) }
+        itemToken = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: avItem, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.generation == gen else { return }
+            self.afterCurrent(item.onFinish)
+        }
+        // 播放失败的兜底（损坏/格式不支持）
+        fallbackWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == gen, self.busy else { return }
+            self.afterCurrent(item.onFinish)
+        }
+        fallbackWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: work)
+        audioPlayer.play()
     }
 
     private func afterCurrent(_ onFinish: (() -> Void)?) {
@@ -271,7 +295,7 @@ final class VoiceAnnouncementCenter: NSObject, AVSpeechSynthesizerDelegate {
 
         func flushResidual() {
             let t = residual.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !t.isEmpty { out.append(.speech(t)) }
+            if !t.isEmpty { out.append(.neuralOnline(t)) }
             residual = ""
         }
 

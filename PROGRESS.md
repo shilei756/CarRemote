@@ -440,3 +440,9 @@
 - `VoiceAnnouncementCenter.swift` 重写为神经语音短语引擎：文本规范化 → 贪心最长匹配分句 → 单一队列顺序播 MP3；仅服务端任意原始报错等未覆盖片段才降级系统 TTS。69 条真实播报文案验证 100% 命中神经语音、0 降级。
 - 小羊首次汇报的数值段也由 `.speech()` 改为 `VoiceAnnouncementCenter.plan()` 全神经语音；`MascotVoicePlayer` 统一委托给同一引擎，避免双队列叠音。
 - 版本 1.31.0(164) → 1.32.0(165)。
+
+## 2026-12-30 1.33.0 库外任意文字也用同音色神经语音（在线合成 + 本地缓存）
+- 用户追问「语音库里没有的转文字声音能一致吗」：iOS 系统 TTS 不可能与 Edge `XiaoxiaoNeural` 童声一致，故新增 `NeuralVoiceOnlineSynthesizer.swift`。
+- 实现：把 Edge TTS v2 `Sec-MS-GEC` 令牌算法移植为 `Resources/Voice/EdgeGECToken.js`（JavaScriptCore 运行，已与 Python edge-tts 4 组时间戳逐字比对 MATCH），用 `URLSessionWebSocketTask` 按官方 SSML 协议（voice=`Microsoft Server Speech Text to Speech Voice (zh-CN, XiaoxiaoNeural)`、rate=+10%、pitch=+30Hz、audio-24khz-48kbitrate-mono-mp3）实时合成，SHA256 键缓存到 Caches/NeuralVoice。
+- `VoiceAnnouncementCenter.Segment` 新增 `.neuralOnline(String)`：短语库未命中的任意片段先查缓存、再联网合成，仅彻底断网/服务不可达才降级系统 TTS；全 App 与小羊汇报共用同一队列与音色。
+- 版本 1.32.0(165) → 1.33.0(166)。
