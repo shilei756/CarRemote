@@ -784,7 +784,7 @@ struct MascotSpriteView: UIViewRepresentable {
             var breath = 1 + 0.022 * sin(t * 2.3 + phase)
             var scaleX: CGFloat = 1
             var scaleY: CGFloat = 1
-            var wingFlap = flap
+            var wingFlap = 12 + 22 * sin(t * 7.4 + phase)
 
             // 1.35.0 动作姿态驱动
             switch act {
@@ -1311,7 +1311,7 @@ struct MascotSpriteView: UIViewRepresentable {
             ctx.strokePath()
             for s in 0..<3 {
                 let sx = CGFloat(7 + s * 5)
-                let sy = CGFloat(-26 - s * 0.5)
+                let sy = CGFloat(-26) - CGFloat(s) * 0.5
                 ctx.setStrokeColor(gold.cgColor)
                 ctx.setLineWidth(0.7)
                 ctx.move(to: CGPoint(x: sx, y: sy))
@@ -1327,7 +1327,8 @@ struct MascotSpriteView: UIViewRepresentable {
                     ctx.addPath(r)
                     ctx.drawPath(using: .fillStroke)
                     ctx.setFillColor(gold.cgColor)
-                    ctx.fillRect(CGRect(x: sx - 2.4, y: by - 0.5, width: 4.8, height: 1))
+                    ctx.addRect(CGRect(x: sx - 2.4, y: by - 0.5, width: 4.8, height: 1))
+                    ctx.fillPath()
                 }
             }
             ctx.setStrokeColor(gold.cgColor)

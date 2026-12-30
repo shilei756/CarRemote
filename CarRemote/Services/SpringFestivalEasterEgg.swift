@@ -20,8 +20,14 @@ enum SpringFestivalEasterEgg {
     static func current(now: Date = Date()) -> DayInfo? {
         var cal = Calendar(identifier: .chinese)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
-        let comps = cal.dateComponents([.month, .day, .hour, .isLeapMonth], from: now)
-        guard let month = comps.month, let day = comps.day, (comps.isLeapMonth ?? 0) == 0 else { return nil }
+        let comps = cal.dateComponents([.month, .day, .hour], from: now)
+        guard let month = comps.month, let day = comps.day else { return nil }
+        // iOS 15 兼容：农历月份名带「闰」字前缀即为闰月，不误判春节日期
+        let fmt = DateFormatter()
+        fmt.calendar = cal
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.dateFormat = "MMMM"
+        guard !fmt.string(from: now).hasPrefix("闰") else { return nil }
 
         if month == 12 {
             // 腊月最后一天即除夕（大小月自动识别）
