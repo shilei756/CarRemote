@@ -155,9 +155,11 @@ struct CardGateView: View {
                     appState.cardVerified()
                 } else {
                     errorMessage = "卡密无效，请检查后重试"
+                    VoiceAnnouncementCenter.shared.speak(errorMessage ?? "")
                 }
             } catch {
                 errorMessage = error.localizedDescription
+                VoiceAnnouncementCenter.shared.speak(errorMessage ?? "")
             }
         }
     }

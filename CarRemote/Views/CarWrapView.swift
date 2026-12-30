@@ -118,8 +118,10 @@ struct CarWrapView: View {
                 catalogMessage = online > 0
                     ? "在线车皮已同步 · 共 \(online) 款在线款可用"
                     : "在线车皮已是最新"
+                VoiceAnnouncementCenter.shared.speak(catalogMessage ?? "")
             } else {
                 loadError = "暂时连接不上在线车皮目录，已显示内置车皮"
+                VoiceAnnouncementCenter.shared.speak(loadError ?? "")
             }
         }
     }
