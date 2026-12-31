@@ -485,3 +485,14 @@
 - 编译修复 5 处：`wingFlap` 恢复默认扇动初值、`CGFloat(-26) - CGFloat(s) * 0.5` 避免 Int/Double 混算、`CGContext.fillRect` 改为 `addRect + fillPath`、iOS 15 兼容农历闰月判定（改用 `DateFormatter` 农历月份名「闰」前缀，不依赖 iOS 17 的 `isLeapMonth`）。
 - 交付 IPA：`/workspace/CarRemote-1.35.0-小羊动作生态+语音播报开关-b52821153737.ipa`（49,950,777 bytes；1.35.0(168)，368 条 MP3 含 9 条春节祝福、`voice_phrases.json`、`EdgeGECToken.js`、`mascot_lamb.png` 全部入包）。
 - 同步更新全套源码包：`/workspace/CarRemote-1.35.0-小羊精灵动作与神经语音全套源码.zip`（422 文件，含精致版春节装扮、站主账号专属预览开关与效果预览图）。
+
+## 2026-12-31 1.35.1 小羊表情叠加修复（无五官底图 + 单套重绘）
+- 用户反馈：所有动作表情都像在原来的脸上又贴了一层，等于「两个表情」叠加（原图大眼睛/腮红还在，上面又画了一层笑眼/×眼/Zzz）。
+- 根因：`mascot_lamb.png` 本身是带完整五官的成品形象图，`drawActionOnBody` 直接在原图上用代码叠画眼睛、腮红、嘴，旧五官从未被擦除。
+- 修复：
+  - 新增无五官底图 `CarRemote/Resources/mascot_lamb_blank.png`（261×302，对眼睛/腮红/嘴区域做 OpenCV inpaint + 羽化，保留原脸部肤色、轮廓、羊毛与围巾）。
+  - `MascotSpriteView.swift`：`MascotCanvas` 加载 `lambBlank`，`act != .idle` 时统一用无五官底图画身体，`drawActionOnBody` 在空白脸上重绘**唯一一套**表情；`.idle` 仍用原图成品脸。
+  - 五官基准对齐原图：`faceCX=-1.3`（底图脸略偏左）、`eyeDX=8.2`、`eyeY=-5.2`，腮红 `faceCX±11.2`；新增 `drawSmileMouth`（ω 微笑 / 张嘴笑+小舌头 / 打哈欠）与 `drawRoundEyes`（圆眼高光、视线可左右），`drawSmileEyes` 改为弯弯笑眼。
+  - 逐动作配套：寒冷/阴雾/下雨（笑眼+围巾+腮红）；雪人（胡萝卜鼻替代嘴、红围巾、毛线帽）；捂肚子（张嘴笑+搓肚）；害羞（捂脸+张嘴笑）；比心（胸前合手）；晃动（×眼+圆张嘴+腮红）；打哈欠（闭眼弧+张嘴）；捂脸（手盖右眼+左圈眼）；放鞭炮（捂耳朵）；打雪仗；歪头/左顾右盼（圆眼+视线跟随）；其余欢呼/蹦跳/欢迎/伸懒腰/转圈/扑棱/小跳/吹泡泡/拜年（笑眼+对应嘴型）。
+- 版本 1.35.0(168) → **1.35.1(169)**；CI `52900069809` 首轮编译通过（Archive + 导出 + 上传产物）。
+- 交付 IPA：`/workspace/CarRemote-1.35.1-小羊表情叠加修复-单套五官-b52900069809.ipa`（50,059,905 bytes；1.35.1(169)，`mascot_lamb_blank.png`/`mascot_lamb.png`、368 条 MP3、`voice_phrases.json`、`EdgeGECToken.js` 已核验入包）。
