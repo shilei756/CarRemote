@@ -4,7 +4,7 @@
 
 - 站主后端：`https://a9db267525c1cf6b2.app.workbuddy.host`
 - 控车链路与长安官方 App / 网页版完全一致（inCall OAuth → access_token → car/data → 四步控制指令）
-- 最低系统：主 App iOS 15.0+；桌面小组件扩展 iOS 17.0+（交互按钮依赖 iOS 17 的 AppIntent/Button(intent:) API，锁屏圆型/矩形尺寸随扩展一并提供）
+- 最低系统：主 App 与桌面小组件扩展均为 **iOS 15.0+**；iOS 15 提供主屏小/中/大三尺寸，按钮深链回主 App 确认后执行；iOS 16+ 追加锁屏圆型/矩形尺寸，iOS 17+ 支持交互式按钮免打开 App 直接控车
 
 ---
 
@@ -48,7 +48,7 @@ CarRemote/
 └── .github/workflows/build-ipa.yml   # 云端构建流水线（无 Mac 出 IPA）
 ```
 
-数据共享方式：App 把车况快照写入 **App Group**（`group.6cd6b6c14418f98a.1`）供小组件读取；登录凭据存放在 App 与 CarCore 共享的 **Keychain 共享组**（`7NSH43RT4Z.carremote`）中。小组件上的交互按钮（开锁、闪灯等）其 App Intent 由系统拉到主 App 进程执行，因此小组件自身不需要钥匙串权限。
+数据共享方式（1.36.0 起四通道自动兜底）：App 把车况快照与设置写入 **App Group**（`group.6cd6b6c14418f98a.1`）、容器文件、共享 **Keychain**（`7NSH43RT4Z.carremote`）以及本机 `Application Support/CarRemoteLocal`；巨魔 / 免签等无 App Group、无共享钥匙串权限的环境会自动落到本机沙盒通道，App 内登录与控车不再被踢回登录页。小组件若读不到共享凭据，可在「快捷指令」运行「小组件独立登录」把凭据存进小组件自身沙盒。iOS 17+ 小组件交互按钮的 App Intent 由系统拉到主 App 进程执行；iOS 15/16 走 `carremote://widget?cmd=...` 深链回主 App，弹自定义确认层后执行同一条指令。
 
 ### 为什么小组件是「条件加载」的
 
@@ -164,6 +164,7 @@ open CarRemote.xcodeproj
 - **构建报「未找到 iPhone Distribution 签名身份」**：检查 `CERT_P12_BASE64` 是否正确（base64 单行无换行）、密码是否为 `1`；证书 2027-09-28 到期，过期需重新生成 p12。
 - **构建报 `Provisioning profile ... doesn't match` / 小组件签名失败**：说明没配 `PROVISIONING_PROFILE_WIDGET_BASE64` 或小组件描述文件的 Bundle ID 不对，按「三、3」检查；此时流水线降级为无小组件版本。
 - **小组件显示「暂无车况数据」**：先在 App 里登录并下拉刷新一次车况（快照写入 App Group 后小组件即可读）；若仍为空，检查小组件 App ID 是否勾了 App Groups。
+- **巨魔 / 免签安装没有小组件、或点控车没反应**：确认 IPA 内 `CarWidget.appex/Info.plist` 的 `MinimumOSVersion` 为 `15.0`（1.36.0 起）；打开「我的 → 小组件诊断」，看「数据通道」与「最近控车记录」定位断点；无共享权限时运行「快捷指令」里的「小组件独立登录」绑定小组件账号。
 - **IPA 安装失败/无法验证**：目标设备 UDID 未登记到描述文件（见「四」）。
 - **控车提示「token 失效」**：App 会自动用 refresh_token 续期；若官网改了密码，重新登录即可。
 - **车况字段为空**：不同车型字段名有差异，App 已做候选键名容错；个别车型仍可能缺字段，属于车端上报问题，不影响控车。

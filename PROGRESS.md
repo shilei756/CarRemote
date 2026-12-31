@@ -496,3 +496,24 @@
   - 逐动作配套：寒冷/阴雾/下雨（笑眼+围巾+腮红）；雪人（胡萝卜鼻替代嘴、红围巾、毛线帽）；捂肚子（张嘴笑+搓肚）；害羞（捂脸+张嘴笑）；比心（胸前合手）；晃动（×眼+圆张嘴+腮红）；打哈欠（闭眼弧+张嘴）；捂脸（手盖右眼+左圈眼）；放鞭炮（捂耳朵）；打雪仗；歪头/左顾右盼（圆眼+视线跟随）；其余欢呼/蹦跳/欢迎/伸懒腰/转圈/扑棱/小跳/吹泡泡/拜年（笑眼+对应嘴型）。
 - 版本 1.35.0(168) → **1.35.1(169)**；CI `52900069809` 首轮编译通过（Archive + 导出 + 上传产物）。
 - 交付 IPA：`/workspace/CarRemote-1.35.1-小羊表情叠加修复-单套五官-b52900069809.ipa`（50,059,905 bytes；1.35.1(169)，`mascot_lamb_blank.png`/`mascot_lamb.png`、368 条 MP3、`voice_phrases.json`、`EdgeGECToken.js` 已核验入包）。
+
+## 2026-12-31 1.36.0 巨魔 / iOS 15.3.1 兼容（小组件下探 15.0 + 控车无执行修复）
+- 用户反馈：巨魔用户点控车功能不会执行命令，同时桌面没有小组件，系统 iOS 15.3.1。
+- 根因定位：
+  1) `project.widget.yml` 里 `CarWidget.deploymentTarget = "16.0"`（1.35.1 IPA 解包已确认 `CarWidget.appex/Info.plist` 的 `MinimumOSVersion = 16.0`），iOS 15.3.1 装完系统根本不识别小组件；
+  2) 小组件视图 / Intent 直接引用 iOS 16+ 的 AppIntents、accessory 家族、`.widgetAccentable()`；
+  3) iOS 15 上系统 `.alert` 与同视图链多个 `.sheet` 共存时会静默不弹，高危指令确认层消失，看起来像「点控车没反应」；
+  4) `DashboardViewModel.run` 在凭据为空时静默 `return`，无任何提示；
+  5) 巨魔 / 免签环境没有 App Group、没有共享钥匙串权限，`SharedStore` 原有共享通道全部失效，登录态每次冷启动丢失。
+- 修复：
+  - `project.widget.yml`：`CarWidget.deploymentTarget` 从 16.0 下探到 **15.0**；`project.yml` 版本升 **1.36.0 (170)**。
+  - `CarWidgetBundle.swift`：按 `#available(iOSApplicationExtension 16.0, *)` 注册 `CarQuickControlWidget`；`CarRemoteWidget.supportedFamilies` 在 iOS 15 仅返回主屏 `[.systemSmall, .systemMedium, .systemLarge]`，iOS 16+ 追加锁屏 accessory；`WidgetContainerBackground` 的 accessory 判定加可用性保护。
+  - `WidgetViews.swift`：拆 `modernBody`/`legacyBody`；新增 `compatWidgetAccentable()`；`widgetActionButton` 与 `QuickControlButtonsInteractive` 标注 16+；新增 `QuickControlButtonsLink`（iOS 15 五个按钮全部走 `carremote://widget?cmd=` 深链回主 App）；共用 `WidgetSlotLabel` 保持外观一致；所有锁屏专属视图加 `@available(iOSApplicationExtension 16.0, *)`。
+  - `WidgetIntents.swift` / `WidgetFullIntents.swift`：9 + 23 个 AppIntent 与 `widgetDialog` 全部标注 `@available(iOSApplicationExtension 16.0, *)`，避免 iOS 15 部署目标下链接高版本 API。
+  - 新增 `ConfirmOverlay`（`Components.swift`）：自定义二次确认层替代系统 `.alert`（44pt 触控目标、遮罩取消、`.isModal` 无障碍标记，支持 `showsCancel` 模式）；`DashboardView` 高危指令确认、`CarRemoteApp` 小组件深链确认与执行结果提示全部改用该层，彻底规避 iOS 15 `.alert` 静默失效。
+  - `SharedStore.swift`：新增第四通道本机沙盒 `Application Support/CarRemoteLocal`（凭据、设置、车况快照读写与清空），诊断信息新增「本机存储」与「本机存储可读写」；新增 `appendControlLog(_:)` / `controlLogText()` 保留最近 60 条控车链路记录（不记 PIN/令牌）。
+  - `DashboardViewModel.swift`：凭据为空不再静默返回，改为明确 toast + 写日志；命令开始、返回、异常均记录控车日志。`AppState.confirmWidgetCommand()` 的小组件深链控车同样记日志。
+  - `SettingsView.swift`：`WidgetDiagnosticsPage` 新增「最近控车记录」Section 并随「刷新诊断」同步更新。
+  - `README.md` 同步小组件 iOS 15.0+ 支持矩阵、四通道数据共享与巨魔排障说明。
+- CI `52964394525` 首轮编译通过（Archive + 导出 + 上传产物）。
+- 交付 IPA：`/workspace/CarRemote-1.36.0-巨魔iOS15兼容+控车修复-b52964394525.ipa`（50,078,518 bytes）；解包核验主 App 与 `CarWidget.appex` 均为 `1.36.0 (170)`、`MinimumOSVersion = 15.0`、`com.apple.widgetkit-extension`，368 条 MP3、`voice_phrases.json`、`EdgeGECToken.js`、`mascot_lamb.png`、`mascot_lamb_blank.png` 全部入包，无 `embedded.mobileprovision`（未签名，适合巨魔/全能签重签）。
