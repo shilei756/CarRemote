@@ -362,6 +362,8 @@ struct MascotSpriteView: UIViewRepresentable {
 
     final class MascotCanvas: UIView {
         private let lamb: UIImage? = UIImage(named: "mascot_lamb")
+        /// 1.35.1 无五官底图：动作表情全部重绘，避免旧眼睛/腮红透出来「两张脸叠加」
+        private let lambBlank: UIImage? = UIImage(named: "mascot_lamb_blank")
         private let lambW: CGFloat = 56
         private var lambH: CGFloat = 65
 
@@ -916,7 +918,8 @@ struct MascotSpriteView: UIViewRepresentable {
             ctx.translateBy(x: curX, y: curY)
             ctx.rotate(by: CGFloat(tilt * .pi / 180))
             ctx.scaleBy(x: CGFloat(breath) * scaleX, y: CGFloat(breath) * scaleY)
-            lamb.draw(in: CGRect(x: -lambW / 2, y: -lambH / 2, width: lambW, height: lambH))
+            let bodyImage: UIImage = (act == .idle || lambBlank == nil) ? lamb : lambBlank!
+            bodyImage.draw(in: CGRect(x: -lambW / 2, y: -lambH / 2, width: lambW, height: lambH))
             drawActionOnBody(ctx, action: act, elapsed: elapsed)
             if springFestival && act != .snowmanCos {
                 drawSpringCostume(ctx, action: act, elapsed: elapsed)
@@ -937,28 +940,30 @@ struct MascotSpriteView: UIViewRepresentable {
             }
         }
 
-        // MARK: - 1.35.0 动作：贴合小羊身体的装扮与表情（局部坐标，中心 0,0）
+        // MARK: - 1.35.1 动作：贴合小羊身体的装扮与表情（局部坐标，中心 0,0）
+        // 底图 mascot_lamb 自带五官，直接叠画会变成「两张脸」；
+        // 所有动作统一改用无五官底图 mascot_lamb_blank，再由本组函数重绘一套表情。
+
+        /// 底图脸部略偏左，所有五官以该基准对齐
+        private let faceCX: CGFloat = -1.3
+        private let eyeDX: CGFloat = 8.2
+        private let eyeY: CGFloat = -5.2
 
         private func drawActionOnBody(_ ctx: CGContext, action: MascotAction, elapsed: CFTimeInterval) {
+            let ink = UIColor(red: 0.17, green: 0.17, blue: 0.19, alpha: 1)
             let blush = UIColor(red: 1, green: 0.62, blue: 0.70, alpha: 0.55)
-            let dark = UIColor(red: 0.22, green: 0.28, blue: 0.36, alpha: 1)
 
             switch action {
             case .shiverCold, .foggyScarf, .umbrella:
                 drawScarf(ctx, color: UIColor(red: 0.45, green: 0.78, blue: 0.92, alpha: 1))
                 if action == .shiverCold {
                     let rub = CGFloat(sin(elapsed * 16) * 2.5)
-                    drawPaw(ctx, x: -7 + rub, y: 15 + rub * 0.4, angle: -12)
-                    drawPaw(ctx, x: 7 - rub, y: 15 - rub * 0.4, angle: 12)
-                    ctx.saveGState()
-                    ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.9).cgColor)
-                    ctx.setLineWidth(1.2)
-                    ctx.move(to: CGPoint(x: -1, y: 12))
-                    ctx.addLine(to: CGPoint(x: 1, y: 12))
-                    ctx.strokePath()
-                    ctx.restoreGState()
+                    drawPaw(ctx, x: -6 + rub, y: 14 + rub * 0.4, angle: -12)
+                    drawPaw(ctx, x: 6 - rub, y: 14 - rub * 0.4, angle: 12)
                 }
-                drawSmileEyes(ctx, color: dark)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: action == .shiverCold)
 
             case .snowmanCos:
                 // 雪人圆滚滚下半身 + 三颗纽扣
@@ -971,20 +976,12 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.strokePath()
                 ctx.restoreGState()
                 for y in [CGFloat(10), CGFloat(18), CGFloat(26)] {
-                    fillEllipse(ctx, cx: 0, cy: y, rx: 2.3, ry: 2.3, color: dark)
+                    fillEllipse(ctx, cx: 0, cy: y, rx: 2.3, ry: 2.3, color: ink)
                 }
-                // 红围巾 + 胡萝卜鼻子
+                // 红围巾
                 drawScarf(ctx, color: UIColor(red: 0.92, green: 0.30, blue: 0.34, alpha: 1))
-                ctx.saveGState()
-                ctx.setFillColor(UIColor(red: 1, green: 0.55, blue: 0.18, alpha: 1).cgColor)
-                let nose = CGMutablePath()
-                nose.move(to: CGPoint(x: -1, y: -7))
-                nose.addLine(to: CGPoint(x: 11, y: -4))
-                nose.addLine(to: CGPoint(x: -1, y: -2))
-                nose.closeSubpath()
-                ctx.addPath(nose)
-                ctx.fillPath()
                 // 蓝色毛线帽 + 白绒球
+                ctx.saveGState()
                 let hat = CGMutablePath()
                 hat.move(to: CGPoint(x: -14, y: -20))
                 hat.addQuadCurve(to: CGPoint(x: 14, y: -20), control: CGPoint(x: 0, y: -38))
@@ -1005,79 +1002,125 @@ struct MascotSpriteView: UIViewRepresentable {
                 ctx.move(to: CGPoint(x: 18, y: 12)); ctx.addLine(to: CGPoint(x: 29, y: 2))
                 ctx.strokePath()
                 ctx.restoreGState()
-                drawSmileEyes(ctx, color: dark)
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: ink)
+                // 胡萝卜鼻子（雪人没有嘴，画在嘴的位置）
+                ctx.saveGState()
+                ctx.setFillColor(UIColor(red: 1, green: 0.55, blue: 0.18, alpha: 1).cgColor)
+                let nose = CGMutablePath()
+                nose.move(to: CGPoint(x: faceCX - 1.5, y: 0.4))
+                nose.addLine(to: CGPoint(x: faceCX + 8.5, y: 1.6))
+                nose.addLine(to: CGPoint(x: faceCX - 1.5, y: 3.2))
+                nose.closeSubpath()
+                ctx.addPath(nose)
+                ctx.fillPath()
+                ctx.restoreGState()
 
             case .tummyHold:
                 let rub = CGFloat(sin(elapsed * 7) * 2.2)
                 drawPaw(ctx, x: -9 + rub, y: 15, angle: -22)
                 drawPaw(ctx, x: 9 - rub, y: 15, angle: 22)
                 drawBlush(ctx, color: blush)
-                drawSmileEyes(ctx, color: dark)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: true)
 
-            case .giggle, .heart:
-                drawPaw(ctx, x: -10, y: -3, angle: -18)
-                drawPaw(ctx, x: 10, y: -3, angle: 18)
+            case .giggle:
+                // 害羞捂脸：小手贴在两颊
                 drawBlush(ctx, color: blush)
-                drawSmileEyes(ctx, color: dark)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: true)
+                drawPaw(ctx, x: faceCX - 11.5, y: 1.0, angle: -24)
+                drawPaw(ctx, x: faceCX + 11.5, y: 1.0, angle: 24)
+
+            case .heart:
+                // 比心：两手在胸前合拢
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: false)
+                drawPaw(ctx, x: -5, y: 13, angle: 26)
+                drawPaw(ctx, x: 5, y: 13, angle: -26)
 
             case .dizzyStars:
                 ctx.saveGState()
-                ctx.setStrokeColor(dark.cgColor)
-                ctx.setLineWidth(1.4)
+                ctx.setStrokeColor(ink.cgColor)
+                ctx.setLineWidth(1.5)
                 ctx.setLineCap(.round)
-                for cx in [-8.0, 8.0] {
-                    ctx.move(to: CGPoint(x: cx - 3, y: -8))
-                    ctx.addLine(to: CGPoint(x: cx + 3, y: -2))
-                    ctx.move(to: CGPoint(x: cx + 3, y: -8))
-                    ctx.addLine(to: CGPoint(x: cx - 3, y: -2))
+                for dx in [-eyeDX, eyeDX] {
+                    let cx = faceCX + dx
+                    ctx.move(to: CGPoint(x: cx - 3, y: eyeY - 3))
+                    ctx.addLine(to: CGPoint(x: cx + 3, y: eyeY + 3))
+                    ctx.move(to: CGPoint(x: cx + 3, y: eyeY - 3))
+                    ctx.addLine(to: CGPoint(x: cx - 3, y: eyeY + 3))
                 }
                 ctx.strokePath()
                 ctx.restoreGState()
-                fillEllipse(ctx, cx: 0, cy: 3, rx: 2.6, ry: 3.2, color: dark)
+                drawBlush(ctx, color: blush)
+                fillEllipse(ctx, cx: faceCX, cy: 2.8, rx: 2.6, ry: 3.2, color: ink)
 
             case .sleepyYawn:
+                // 闭眼（下垂弧）+ 张嘴打哈欠
                 ctx.saveGState()
-                ctx.setStrokeColor(dark.cgColor)
-                ctx.setLineWidth(1.3)
+                ctx.setStrokeColor(ink.cgColor)
+                ctx.setLineWidth(1.4)
                 ctx.setLineCap(.round)
-                for cx in [-8.0, 8.0] {
-                    ctx.addArc(center: CGPoint(x: cx, y: -5), radius: 3.2,
+                for dx in [-eyeDX, eyeDX] {
+                    ctx.addArc(center: CGPoint(x: faceCX + dx, y: eyeY),
+                               radius: 3.2,
                                startAngle: 0.15 * .pi, endAngle: 0.85 * .pi, clockwise: false)
                 }
                 ctx.strokePath()
-                ctx.setFillColor(dark.cgColor)
-                ctx.addEllipse(in: CGRect(x: -3, y: 1, width: 6, height: 7))
-                ctx.fillPath()
                 ctx.restoreGState()
+                drawBlush(ctx, color: UIColor(red: 1, green: 0.62, blue: 0.70, alpha: 0.40))
+                fillEllipse(ctx, cx: faceCX, cy: 3.0, rx: 2.9, ry: 3.4, color: ink)
+                fillEllipse(ctx, cx: faceCX, cy: 4.0, rx: 1.6, ry: 1.3,
+                            color: UIColor(red: 0.94, green: 0.48, blue: 0.55, alpha: 1))
 
             case .facepalm:
-                drawPaw(ctx, x: 8, y: -14, angle: -28)
+                // 捂脸：手盖住右眼，左眼无奈地睁着
+                drawBlush(ctx, color: blush)
                 ctx.saveGState()
-                ctx.setStrokeColor(dark.cgColor)
+                ctx.setStrokeColor(ink.cgColor)
                 ctx.setLineWidth(1.3)
-                ctx.addArc(center: CGPoint(x: -8, y: -5), radius: 2.2,
+                ctx.addArc(center: CGPoint(x: faceCX - eyeDX, y: eyeY), radius: 2.2,
                            startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.strokePath()
                 ctx.restoreGState()
+                drawSmileMouth(ctx, color: ink, open: false)
+                drawPaw(ctx, x: faceCX + eyeDX, y: eyeY - 0.4, angle: -28)
 
             case .firecrackerPop:
                 // 鞭炮响时捂住小耳朵
-                drawPaw(ctx, x: -17, y: -9, angle: -32)
-                drawPaw(ctx, x: 17, y: -9, angle: 32)
                 drawBlush(ctx, color: blush)
-                drawSmileEyes(ctx, color: dark)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: true)
+                drawPaw(ctx, x: faceCX - 16.5, y: -8.5, angle: -32)
+                drawPaw(ctx, x: faceCX + 16.5, y: -8.5, angle: 32)
 
             case .snowballFight:
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: ink)
+                drawSmileMouth(ctx, color: ink, open: true)
                 let throwDir = sin(elapsed * 5.5) >= 0 ? CGFloat(1) : CGFloat(-1)
-                drawPaw(ctx, x: 14 * throwDir, y: 6, angle: 25 * throwDir)
-                drawPaw(ctx, x: -14 * throwDir, y: 12, angle: -20 * throwDir)
-                drawBlush(ctx, color: blush)
-                drawSmileEyes(ctx, color: dark)
+                drawPaw(ctx, x: 14 * throwDir, y: 8, angle: 25 * throwDir)
+                drawPaw(ctx, x: -14 * throwDir, y: 13, angle: -20 * throwDir)
 
-            case .cheer, .jumpJoy, .greeting, .sunnyStretch, .spin, .heart,
-                 .headTilt, .lookAround, .flutter, .hop, .bubble, .coupletWave:
+            case .headTilt, .lookAround:
+                // 好奇：圆眼睛，左顾右盼时视线跟着转
                 drawBlush(ctx, color: blush)
-                drawSmileEyes(ctx, color: dark)
+                let look: CGFloat = action == .lookAround ? CGFloat(sin(elapsed * 2.2) * 1.1) : 0
+                drawRoundEyes(ctx, color: ink, lookX: look)
+                drawSmileMouth(ctx, color: ink, open: false)
+
+            case .cheer, .jumpJoy, .greeting, .sunnyStretch, .spin,
+                 .flutter, .hop, .bubble, .coupletWave:
+                drawBlush(ctx, color: blush)
+                drawSmileEyes(ctx, color: ink)
+                let openMouth: Bool
+                switch action {
+                case .cheer, .jumpJoy, .greeting, .bubble: openMouth = true
+                default: openMouth = false
+                }
+                drawSmileMouth(ctx, color: ink, open: openMouth)
 
             case .idle:
                 break
@@ -1593,22 +1636,60 @@ struct MascotSpriteView: UIViewRepresentable {
         }
 
         private func drawBlush(_ ctx: CGContext, color: UIColor) {
-            fillEllipse(ctx, cx: -14, cy: 1, rx: 4.5, ry: 2.8, color: color)
-            fillEllipse(ctx, cx: 14, cy: 1, rx: 4.5, ry: 2.8, color: color)
+            fillEllipse(ctx, cx: faceCX - 11.2, cy: 0.7, rx: 4.3, ry: 2.7, color: color)
+            fillEllipse(ctx, cx: faceCX + 11.2, cy: 0.7, rx: 4.3, ry: 2.7, color: color)
         }
 
+        /// 弯弯笑眼（闭眼 ^ ^）
         private func drawSmileEyes(_ ctx: CGContext, color: UIColor) {
             ctx.saveGState()
             ctx.setStrokeColor(color.cgColor)
-            ctx.setLineWidth(1.4)
+            ctx.setLineWidth(1.5)
             ctx.setLineCap(.round)
-            for cx in [-8.0, 8.0] {
-                ctx.move(to: CGPoint(x: cx - 3, y: -5))
-                ctx.addQuadCurve(to: CGPoint(x: cx + 3, y: -5),
-                                 control: CGPoint(x: cx, y: -9))
+            for dx in [-eyeDX, eyeDX] {
+                let cx = faceCX + dx
+                ctx.move(to: CGPoint(x: cx - 3.0, y: eyeY + 0.5))
+                ctx.addQuadCurve(to: CGPoint(x: cx + 3.0, y: eyeY + 0.5),
+                                 control: CGPoint(x: cx, y: eyeY - 3.2))
             }
             ctx.strokePath()
             ctx.restoreGState()
+        }
+
+        /// 圆润大眼（带高光），lookX 控制视线左右
+        private func drawRoundEyes(_ ctx: CGContext, color: UIColor, lookX: CGFloat = 0) {
+            for dx in [-eyeDX, eyeDX] {
+                let cx = faceCX + dx
+                fillEllipse(ctx, cx: cx, cy: eyeY, rx: 2.9, ry: 3.2, color: color)
+                fillEllipse(ctx, cx: cx + 0.8 + lookX, cy: eyeY - 1.1, rx: 1.0, ry: 1.0,
+                            color: UIColor.white)
+                fillEllipse(ctx, cx: cx - 0.9 + lookX, cy: eyeY + 1.3, rx: 0.55, ry: 0.55,
+                            color: UIColor.white.withAlphaComponent(0.8))
+            }
+        }
+
+        /// 小嘴：微笑「ω」或张嘴笑（带小舌头）
+        private func drawSmileMouth(_ ctx: CGContext, color: UIColor, open: Bool) {
+            let mx = faceCX - 0.6
+            let my: CGFloat = 1.2
+            if open {
+                fillEllipse(ctx, cx: mx, cy: my + 1.4, rx: 2.3, ry: 2.7, color: color)
+                fillEllipse(ctx, cx: mx, cy: my + 2.5, rx: 1.4, ry: 1.1,
+                            color: UIColor(red: 0.94, green: 0.48, blue: 0.55, alpha: 1))
+            } else {
+                ctx.saveGState()
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.setLineCap(.round)
+                ctx.move(to: CGPoint(x: mx, y: my - 0.1))
+                ctx.addQuadCurve(to: CGPoint(x: mx - 2.9, y: my + 0.4),
+                                 control: CGPoint(x: mx - 1.7, y: my + 2.9))
+                ctx.move(to: CGPoint(x: mx, y: my - 0.1))
+                ctx.addQuadCurve(to: CGPoint(x: mx + 2.9, y: my + 0.4),
+                                 control: CGPoint(x: mx + 1.7, y: my + 2.9))
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
         }
 
         private func drawScarf(_ ctx: CGContext, color: UIColor) {
