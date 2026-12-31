@@ -10,6 +10,18 @@ struct CarWidgetEntryView: View {
     var entry: CarStatusEntry
 
     var body: some View {
+        // 1.36.0：iOS 15 只有主屏三尺寸，accessory 家族是 iOS 16+ 才有的枚举，
+        // 必须按可用性分支，否则 15.0 部署目标编译不过、15.x 也跑不了。
+        if #available(iOSApplicationExtension 16.0, *) {
+            modernBody
+        } else {
+            legacyBody
+        }
+    }
+
+    @available(iOSApplicationExtension 16.0, *)
+    @ViewBuilder
+    private var modernBody: some View {
         switch family {
         case .systemSmall:
             SmallWidgetView(entry: entry)
@@ -25,6 +37,32 @@ struct CarWidgetEntryView: View {
             SmallWidgetView(entry: entry)
         }
     }
+
+    @ViewBuilder
+    private var legacyBody: some View {
+        switch family {
+        case .systemSmall:
+            SmallWidgetView(entry: entry)
+        case .systemMedium:
+            MediumWidgetView(entry: entry)
+        case .systemLarge:
+            LargeWidgetView(entry: entry)
+        default:
+            SmallWidgetView(entry: entry)
+        }
+    }
+}
+
+/// iOS 16+ 才有的 `.compatWidgetAccentable()`（锁屏着色用）；iOS 15 直接返回原视图
+private extension View {
+    @ViewBuilder
+    func compatWidgetAccentable() -> some View {
+        if #available(iOSApplicationExtension 16.0, *) {
+            self.widgetAccentable()
+        } else {
+            self
+        }
+    }
 }
 
 // MARK: - iOS 16 兼容：交互式按钮（1.9.0）
@@ -32,6 +70,9 @@ struct CarWidgetEntryView: View {
 /// iOS 17+ 的小组件按钮用 AppIntent 在扩展进程内直接执行（锁屏不解锁也能控车）。
 /// iOS 16 没有交互式小组件，改用 Link 深链回主 App，由主 App 弹确认后执行
 /// 同一条指令——按钮照样能点、功能不缺失，只是多一步确认。
+/// （AppIntent 是 iOS 16 起才有的 API，所以本函数只在 16+ 可用；
+///   iOS 15 路径由 QuickControlButtonsLink 直接给 Link。）
+@available(iOSApplicationExtension 16.0, *)
 @ViewBuilder
 private func widgetActionButton<I: AppIntent, Label: View>(
     intent: I,
@@ -107,6 +148,47 @@ private struct QuickControlButtons: View {
     let commands: [String]
 
     var body: some View {
+        // 1.36.0：iOS 16+ 走 AppIntent（iOS 17 进程内直接执行，iOS 16 回退 Link 深链）；
+        // iOS 15 没有 AppIntents，直接 Link 深链回 App 弹自定义确认层后执行。
+        if #available(iOSApplicationExtension 16.0, *) {
+            QuickControlButtonsInteractive(commands: commands)
+        } else {
+            QuickControlButtonsLink(commands: commands)
+        }
+    }
+}
+
+/// 按钮内容（两种链路共用，保证 iOS 15 与 16+ 外观完全一致）
+private struct WidgetSlotLabel: View {
+    let command: CarCommand?
+    let isPending: Bool
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: command?.sfSymbol ?? "questionmark")
+                .font(.system(size: 13, weight: .semibold))
+            Text(isPending ? "再点一次" : (command?.displayName ?? "未设"))
+                .font(.system(size: 8.5, weight: .semibold))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background((isPending ? Color.orange : widgetButtonTint(command)).opacity(isPending ? 0.22 : 0.16))
+        .foregroundStyle(isPending ? Color.orange : widgetButtonTint(command))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.orange, lineWidth: isPending ? 1.5 : 0)
+        )
+    }
+}
+
+/// iOS 16+：AppIntent 按钮（iOS 17 交互式直接执行；iOS 16 自动回退 Link 深链）
+@available(iOSApplicationExtension 16.0, *)
+private struct QuickControlButtonsInteractive: View {
+    let commands: [String]
+
+    var body: some View {
         HStack(spacing: 5) {
             ForEach(0..<5, id: \.self) { index in
                 let command = commands.indices.contains(index) ? CarCommand(rawValue: commands[index]) : nil
@@ -117,7 +199,7 @@ private struct QuickControlButtons: View {
 
     @ViewBuilder
     private func slotButton(_ index: Int, command: CarCommand?) -> some View {
-        // iOS 16 深链直接带指令 rawValue，主 App 无需再读槽位配置
+        // 深链直接带指令 rawValue，主 App 无需再读槽位配置
         let cmd = command?.rawValue ?? CarCommand.lockDoor.rawValue
         switch index {
         case 0: slotButtonBody(command, intent: WidgetSlot1Intent(), cmd: cmd)
@@ -133,41 +215,42 @@ private struct QuickControlButtons: View {
         // 即使 WidgetKit 没来得及重绘，第二次点按仍会在执行入口被正确识别。
         let isPending = WidgetGuard.pendingCommand() == command
         return widgetActionButton(intent: intent, command: cmd) {
-            VStack(spacing: 3) {
-                Image(systemName: command?.sfSymbol ?? "questionmark")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(isPending ? "再点一次" : (command?.displayName ?? "未设"))
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background((isPending ? Color.orange : buttonTint(command)).opacity(isPending ? 0.22 : 0.16))
-            .foregroundStyle(isPending ? Color.orange : buttonTint(command))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.orange, lineWidth: isPending ? 1.5 : 0)
-            )
+            WidgetSlotLabel(command: command, isPending: isPending)
         }
     }
+}
 
-    /// 1.11.8：用户要求小组件按键恢复之前的配色（撤销 1.11.7 的统一绿）。
-    /// 待确认态仍是橙色（防误触提示），不受此改色影响。
-    private func buttonTint(_ command: CarCommand?) -> Color {
-        switch command {
-        case .flashLight: return .blue
-        case .unlockDoor: return .orange
-        case .lockDoor: return .green
-        case .oneKeyLock: return .mint
-        case .whistle: return .purple
-        case .remoteSearchCar: return .cyan
-        case .openEngine: return .red
-        case .closeEngine: return .gray
-        case .openAir: return .teal
-        case .closeAir: return .indigo
-        default: return .blue
+/// iOS 15：没有 AppIntents / 交互式按钮，5 个按钮全部用 Link 深链回 App
+private struct QuickControlButtonsLink: View {
+    let commands: [String]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<5, id: \.self) { index in
+                let command = commands.indices.contains(index) ? CarCommand(rawValue: commands[index]) : nil
+                Link(destination: widgetActionURL(command?.rawValue ?? CarCommand.lockDoor.rawValue)) {
+                    WidgetSlotLabel(command: command, isPending: WidgetGuard.pendingCommand() == command)
+                }
+            }
         }
+    }
+}
+
+/// 1.11.8：用户要求小组件按键恢复之前的配色（撤销 1.11.7 的统一绿）。
+/// 待确认态仍是橙色（防误触提示），不受此改色影响。
+private func widgetButtonTint(_ command: CarCommand?) -> Color {
+    switch command {
+    case .flashLight: return .blue
+    case .unlockDoor: return .orange
+    case .lockDoor: return .green
+    case .oneKeyLock: return .mint
+    case .whistle: return .purple
+    case .remoteSearchCar: return .cyan
+    case .openEngine: return .red
+    case .closeEngine: return .gray
+    case .openAir: return .teal
+    case .closeAir: return .indigo
+    default: return .blue
     }
 }
 
@@ -325,7 +408,7 @@ struct MediumWidgetView: View {
                             Text(CarStatus.format(snapshot.remainingRangeKm))
                                 .font(.system(size: 22, weight: .bold, design: .rounded))
                                 .monospacedDigit()
-                                .widgetAccentable()
+                                .compatWidgetAccentable()
                             Text("km 续航")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.secondary)
@@ -384,7 +467,7 @@ struct LargeWidgetView: View {
                             Text(CarStatus.format(snapshot.remainingRangeKm))
                                 .font(.system(size: 26, weight: .bold, design: .rounded))
                                 .monospacedDigit()
-                                .widgetAccentable()
+                                .compatWidgetAccentable()
                             Text("km 续航")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -443,6 +526,7 @@ struct LargeWidgetView: View {
 
 // MARK: - 锁屏（圆形）
 
+@available(iOSApplicationExtension 16.0, *)
 struct AccessoryCircularView: View {
     let entry: CarStatusEntry
 
@@ -468,6 +552,7 @@ struct AccessoryCircularView: View {
 // MARK: - 锁屏快捷控车（独立小组件，iOS 17 交互式不解锁控车）
 
 /// 快捷控车小组件入口（圆形大锁钮 / 矩形三按钮）
+@available(iOSApplicationExtension 16.0, *)
 struct QuickControlEntryView: View {
     @Environment(\.widgetFamily) private var family
     var entry: CarStatusEntry
@@ -500,7 +585,7 @@ struct QuickControlEntryView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("快捷控车 · 未绑定")
                                 .font(.headline)
-                                .widgetAccentable()
+                                .compatWidgetAccentable()
                             Text("点按绑定，或用「快捷指令」运行「小组件独立登录」")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -523,6 +608,7 @@ struct QuickControlEntryView: View {
 }
 
 /// 锁屏圆形：大锁钮，点按智能反向执行（已锁→开锁，已开→闭锁）
+@available(iOSApplicationExtension 16.0, *)
 struct QuickCircularView: View {
     let entry: CarStatusEntry
 
@@ -546,6 +632,7 @@ struct QuickCircularView: View {
 }
 
 /// 锁屏矩形：车名 + 三个快捷按钮（开关锁 / 点火熄火 / 寻车）
+@available(iOSApplicationExtension 16.0, *)
 struct QuickRectangularView: View {
     let entry: CarStatusEntry
 
@@ -558,7 +645,7 @@ struct QuickRectangularView: View {
                 // 1.10.0：待确认期间用提示文案替掉车名，锁屏也能看清「再点一次确认」
                 Text(WidgetGuard.pendingText() ?? entry.snapshot?.carName ?? "长安控车")
                     .font(pending ? .caption : .headline)
-                    .widgetAccentable()
+                    .compatWidgetAccentable()
                     .lineLimit(1)
                 Spacer()
                 if WidgetGuard.pendingCommand() != nil {
@@ -610,6 +697,7 @@ struct QuickRectangularView: View {
 
 // MARK: - 锁屏（矩形）
 
+@available(iOSApplicationExtension 16.0, *)
 struct AccessoryRectangularView: View {
     let entry: CarStatusEntry
 
@@ -619,7 +707,7 @@ struct AccessoryRectangularView: View {
                 HStack {
                     Text(snapshot.carName)
                         .font(.headline)
-                        .widgetAccentable()
+                        .compatWidgetAccentable()
                         .lineLimit(1)
                     Spacer()
                     // 锁图标本身就是开关锁按钮（iOS 17 交互式，不解锁直接控车）
@@ -638,7 +726,7 @@ struct AccessoryRectangularView: View {
                         Link(destination: widgetActionURL("toggleLock")) {
                             Image(systemName: snapshot.doorUnlocked ? "lock.open.fill" : "lock.fill")
                                 .font(.caption)
-                                .widgetAccentable()
+                                .compatWidgetAccentable()
                         }
                         .accessibilityLabel(snapshot.doorUnlocked ? "已开锁，点按闭锁" : "已锁止，点按开锁")
                     }
@@ -648,7 +736,7 @@ struct AccessoryRectangularView: View {
                         .font(.caption)
                     Text(CarStatus.format(snapshot.remainingRangeKm))
                         .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .widgetAccentable()
+                        .compatWidgetAccentable()
                     Text("km")
                         .font(.caption2)
                     Spacer()
@@ -665,7 +753,7 @@ struct AccessoryRectangularView: View {
         } else {
             Label(entry.isLoggedIn ? "打开 App 查看车况" : "打开 App 登录", systemImage: "car.circle")
                 .font(.caption)
-                .widgetAccentable()
+                .compatWidgetAccentable()
                 .widgetURL(URL(string: APIConfig.urlScheme + "://dashboard"))
         }
     }

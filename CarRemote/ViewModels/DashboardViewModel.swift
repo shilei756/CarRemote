@@ -135,9 +135,18 @@ final class DashboardViewModel: ObservableObject {
         _ command: CarCommand, temperature: Int? = nil,
         windLevel: Int? = nil, channel: ACChannel? = nil
     ) {
-        guard let appState, let credentials = appState.credentials else { return }
+        guard let appState, let credentials = appState.credentials else {
+            // 1.36.0：以前这里静默 return，用户点按钮像「没反应」；
+            // 现在给出明确提示并记录，便于定位是登录态丢失还是指令下发失败。
+            SharedStore.appendControlLog("\(command.rawValue) 未执行：登录凭据为空")
+            toast = "❌ 未登录或登录已失效，请在「我的」重新登录后再试一次～"
+            return
+        }
         executingCommand = command
         let channel = channel ?? SharedStore.loadACChannel()
+        SharedStore.appendControlLog(
+            "\(command.rawValue) 开始：token=\(credentials.hasValidAccessToken ? "有" : "无") 通道=\(channel.rawValue) iOS=\(UIDevice.current.systemVersion)"
+        )
         // v3.3.1：下发即给「语音 + 文字」执行中反馈，不再静默等待
         toast = "正在执行「\(command.displayName)」指令，车机响应需要几秒钟，请稍候～"
         Task {
@@ -154,12 +163,16 @@ final class DashboardViewModel: ObservableObject {
                     // 其余指令：直连长安链路
                     result = try await CarService.execute(command: command, credentials: credentials)
                 }
+                SharedStore.appendControlLog(
+                    "\(command.rawValue) 返回 ok=\(result.ok) msg=\(result.message)"
+                )
                 toast = toastText(command: command, result: result, temperature: temperature, windLevel: windLevel, channel: channel)
                 WidgetCenter.shared.reloadAllTimelines()
                 if result.ok {
                     await appState.refreshStatus()
                 }
             } catch {
+                SharedStore.appendControlLog("\(command.rawValue) 异常：\(error.localizedDescription)")
                 toast = "❌ 「\(command.displayName)」执行失败：\(error.localizedDescription)。请确认网络与登录状态，或稍后再试一次～"
             }
         }

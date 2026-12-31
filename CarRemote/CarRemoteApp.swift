@@ -54,14 +54,20 @@ struct CarRemoteApp: App {
                 .onOpenURL { url in
                     appState.handleWidgetURL(url)
                 }
-                // 执行结果 / 绑定指引（与 RootView 内的确认弹窗分属不同视图层级）
-                .alert("小组件控车", isPresented: Binding(
-                    get: { appState.widgetCommandResult != nil },
-                    set: { if !$0 { appState.widgetCommandResult = nil } }
-                )) {
-                    Button("好", role: .cancel) { appState.widgetCommandResult = nil }
-                } message: {
-                    Text(appState.widgetCommandResult ?? "")
+                // 执行结果 / 绑定指引（1.36.0：同样改用自定义 overlay，避免 iOS 15 系统 .alert 静默不弹）
+                .overlay {
+                    if let message = appState.widgetCommandResult {
+                        ConfirmOverlay(
+                            title: "小组件控车",
+                            message: message,
+                            confirmTitle: "好",
+                            destructive: false,
+                            showsCancel: false,
+                            onCancel: { appState.widgetCommandResult = nil },
+                            onConfirm: { appState.widgetCommandResult = nil }
+                        )
+                        .zIndex(400)
+                    }
                 }
 #endif
         }
@@ -166,17 +172,20 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .vehicleAlertTapped)) { _ in
             TabRouter.shared.select(.control)
         }
-        // 1.9.0 #5：iOS 16 点按小组件按钮 → 深链回 App → 二次确认后执行
-        .alert("小组件控车确认", isPresented: Binding(
-            get: { appState.pendingWidgetCommand != nil },
-            set: { if !$0 { appState.cancelWidgetCommand() } }
-        )) {
-            Button("取消", role: .cancel) { appState.cancelWidgetCommand() }
-            Button("确认执行", role: .destructive) {
-                Task { await appState.confirmWidgetCommand() }
+        // 1.9.0 #5：小组件按钮 → 深链回 App → 二次确认后执行
+        // 1.36.0：改用自定义 ConfirmOverlay（iOS 15 上 .alert 与 .sheet 同链会静默失效）
+        .overlay {
+            if let command = appState.pendingWidgetCommand {
+                ConfirmOverlay(
+                    title: "小组件控车确认",
+                    message: "确认要执行「\(command.displayName)」吗？",
+                    confirmTitle: "确认执行",
+                    destructive: true,
+                    onCancel: { appState.cancelWidgetCommand() },
+                    onConfirm: { Task { await appState.confirmWidgetCommand() } }
+                )
+                .zIndex(300)
             }
-        } message: {
-            Text("确认要执行「\(appState.pendingWidgetCommand?.displayName ?? "")」吗？")
         }
     }
 

@@ -299,14 +299,17 @@ final class AppState: ObservableObject {
             return
         }
         pendingWidgetCommand = nil
+        SharedStore.appendControlLog("widget深链 \(command.rawValue) 开始：iOS=\(UIDevice.current.systemVersion)")
         do {
             let result = try await CarService.execute(command: command, credentials: credentials)
+            SharedStore.appendControlLog("widget深链 \(command.rawValue) 返回 ok=\(result.ok) msg=\(result.message)")
             widgetCommandResult = result.ok
                 ? "「\(command.displayName)」已执行"
                 : "「\(command.displayName)」失败：\(CarIntentRunner.cleanReason(result.message))"
             WidgetCenter.shared.reloadAllTimelines()
             await refreshStatus()
         } catch {
+            SharedStore.appendControlLog("widget深链 \(command.rawValue) 异常：\(error.localizedDescription)")
             widgetCommandResult = "「\(command.displayName)」失败：\(CarIntentRunner.cleanReason(error.localizedDescription))"
         }
     }

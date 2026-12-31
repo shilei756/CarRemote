@@ -20,7 +20,10 @@ targets:
   CarWidget:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    # 1.36.0：下探到 iOS 15.0（与主 App 一致）。
+    # 之前写 16.0 导致 iOS 15.3.1（巨魔）装完根本没有小组件；iOS 16+ 的锁屏
+    # accessory 尺寸与交互按钮在代码里用 #available 按系统版本开关。
+    deploymentTarget: "15.0"
     sources:
       - path: CarWidget
         excludes:

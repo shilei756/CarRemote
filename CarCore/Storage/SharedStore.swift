@@ -918,6 +918,11 @@ public enum SharedStore {
            let creds = try? JSONDecoder().decode(Credentials.self, from: data) {
             return creds
         }
+        // 第四通道：本机沙盒（巨魔 / 未签名环境无 App Group、无钥匙串权限时的唯一可用通道）
+        if let data = localFileData(Key.credentials),
+           let creds = try? JSONDecoder().decode(Credentials.self, from: data) {
+            return creds
+        }
         return nil
     }
 
@@ -940,6 +945,12 @@ public enum SharedStore {
             writeContainerFile(data, forKey: Key.credentials)
         } else {
             writeContainerFile(nil, forKey: Key.credentials)
+        }
+        // 兜底副本 3：本机沙盒（巨魔 / 未签名安装唯一可持久化的通道）
+        if let credentials, let data = try? JSONEncoder().encode(credentials) {
+            writeLocalFile(data, forKey: Key.credentials)
+        } else {
+            writeLocalFile(nil, forKey: Key.credentials)
         }
     }
 
@@ -973,12 +984,80 @@ public enum SharedStore {
         return nil
     }
 
+    // MARK: 本机沙盒兜底（1.36.0，巨魔 / 未签名 IPA 的最后一道通道）
+
+    /// 巨魔（TrollStore）等未签名安装环境下：没有 App Group、没有钥匙串访问组，
+    /// `containerURL(forSecurityApplicationGroupIdentifier:)` 也返回 nil，
+    /// 上面的共享通道全部失效 → 每次冷启动 credentials 读不到被踢回登录页、
+    /// 设置与车况快照也存不下。App 自己的 Application Support 目录任何签名
+    /// 环境都可读写，作为本进程持久化的最后兜底。
+    private static var localStoreDir: URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = base.appendingPathComponent("CarRemoteLocal", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    private static func localFileURL(_ key: String) -> URL? {
+        localStoreDir?.appendingPathComponent(key + ".bin")
+    }
+
+    private static func writeLocalFile(_ data: Data?, forKey key: String) {
+        guard let url = localFileURL(key) else { return }
+        if let data {
+            try? data.write(to: url, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private static func localFileData(_ key: String) -> Data? {
+        guard let url = localFileURL(key), let data = try? Data(contentsOf: url) else { return nil }
+        return data
+    }
+
+    /// 本机沙盒存储是否可读写（诊断用）
+    public static func localStoreWritable() -> Bool {
+        let probe = "carremote.local.probe"
+        writeLocalFile(Data("1".utf8), forKey: probe)
+        let ok = localFileData(probe) != nil
+        writeLocalFile(nil, forKey: probe)
+        return ok
+    }
+
+    // MARK: 控车诊断日志（1.36.0：定位巨魔 / iOS 15 等环境下控车链路断在哪一步）
+
+    private static let controlLogKey = "carremote.control.log"
+
+    /// 追加一条控车链路记录（最多保留最近 60 条）。只记命令与结果，不记 PIN/令牌。
+    public static func appendControlLog(_ line: String) {
+        let df = DateFormatter()
+        df.dateFormat = "MM-dd HH:mm:ss"
+        let entry = "[\(df.string(from: Date()))] \(line)"
+        var lines = (String(data: localFileData(controlLogKey) ?? Data(), encoding: .utf8) ?? "")
+            .split(separator: "\n").map(String.init)
+        lines.append(entry)
+        if lines.count > 60 { lines = Array(lines.suffix(60)) }
+        writeLocalFile(Data(lines.joined(separator: "\n").utf8), forKey: controlLogKey)
+    }
+
+    /// 最近控车记录文本（设置 → 小组件/控车诊断页展示）
+    public static func controlLogText() -> String {
+        let text = String(data: localFileData(controlLogKey) ?? Data(), encoding: .utf8) ?? ""
+        return text.isEmpty ? "（暂无控车记录）" : text
+    }
+
     /// 凭据三条通道的诊断（小组件「未登录」界面与 App 设置页显示，远程定位数据通道断点）。
     /// 重签环境下附带动发现的签名组信息，便于确认重签平台是否开通了 App Group。
     public static func credentialsDiagnostics() -> String {
         let kc = KeychainStore.get(Key.credentials) != nil
         let dg = allDefaults.contains { $0.data(forKey: Key.credentials) != nil }
         let cf = containerFileData(Key.credentials) != nil
+        let lc = localFileData(Key.credentials) != nil
         let info = ResignCompat.resignInfo()
         var extra = ""
         if info.profileFound {
@@ -989,7 +1068,7 @@ public enum SharedStore {
                 extra = " · 签名组\(groups.count)个:" + groups.prefix(2).joined(separator: ",")
             }
         }
-        return "诊断 钥匙串\(kc ? "✓" : "✗") 共享存储\(dg ? "✓" : "✗") 容器文件\(cf ? "✓" : "✗")\(extra)"
+        return "诊断 钥匙串\(kc ? "✓" : "✗") 共享存储\(dg ? "✓" : "✗") 容器文件\(cf ? "✓" : "✗") 本机存储\(lc ? "✓" : "✗")\(extra)"
     }
 
     /// 小组件数据通道完整诊断报告（App 设置页「小组件诊断」展示）。
@@ -1036,6 +1115,7 @@ public enum SharedStore {
         let kcOK = KeychainStore.get(probe) != nil
         KeychainStore.remove(probe)
         lines.append("钥匙串写入：\(kcOK ? "✓" : "✗")")
+        lines.append("本机存储：\(localStoreWritable() ? "✓ 可读写（巨魔/未签名环境的兜底通道）" : "✗")")
 
         // 5) 凭据可读性（数据层）
         let creds = loadCredentials() != nil
@@ -1065,6 +1145,11 @@ public enum SharedStore {
             memSettings = settings
             return settings
         }
+        if let data = localFileData(Key.settings),
+           let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            memSettings = settings
+            return settings
+        }
         if let json = KeychainStore.get(Key.settings),
            let data = json.data(using: .utf8),
            let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
@@ -1079,6 +1164,7 @@ public enum SharedStore {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         allDefaults.forEach { $0.set(data, forKey: Key.settings) }
         writeContainerFile(data, forKey: Key.settings)
+        writeLocalFile(data, forKey: Key.settings)
         if let json = String(data: data, encoding: .utf8) {
             KeychainStore.set(json, forKey: Key.settings)
         }
@@ -1097,6 +1183,10 @@ public enum SharedStore {
            let snapshot = try? JSONDecoder().decode(StatusSnapshot.self, from: data) {
             return snapshot
         }
+        if let data = localFileData(Key.statusSnapshot),
+           let snapshot = try? JSONDecoder().decode(StatusSnapshot.self, from: data) {
+            return snapshot
+        }
         if let json = KeychainStore.get(Key.statusSnapshot),
            let data = json.data(using: .utf8),
            let snapshot = try? JSONDecoder().decode(StatusSnapshot.self, from: data) {
@@ -1109,6 +1199,7 @@ public enum SharedStore {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         allDefaults.forEach { $0.set(data, forKey: Key.statusSnapshot) }
         writeContainerFile(data, forKey: Key.statusSnapshot)
+        writeLocalFile(data, forKey: Key.statusSnapshot)
         if let json = String(data: data, encoding: .utf8) {
             KeychainStore.set(json, forKey: Key.statusSnapshot)
         }
@@ -1118,6 +1209,7 @@ public enum SharedStore {
     public static func clearStatusSnapshot() {
         allDefaults.forEach { $0.removeObject(forKey: Key.statusSnapshot) }
         writeContainerFile(nil, forKey: Key.statusSnapshot)
+        writeLocalFile(nil, forKey: Key.statusSnapshot)
         KeychainStore.remove(Key.statusSnapshot)
     }
 

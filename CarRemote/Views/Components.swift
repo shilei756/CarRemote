@@ -348,6 +348,81 @@ extension View {
     }
 }
 
+// MARK: - 二次确认层（1.36.0：替代系统 .alert）
+
+/// 高危指令二次确认卡片（自定义 overlay，不走系统 .alert）。
+///
+/// 为什么不用 `.alert`：iOS 15（含 15.3.1）上同一视图链挂着多个 `.sheet` 之后，
+/// `.alert` 会静默不再弹出——用户点「开锁 / 闭锁 / 点火 / 熄火」看起来就是「没反应、
+/// 不执行命令」。改成与空调居中弹窗一致的 overlay 卡片，任何系统版本都能稳定显示，
+/// 遮罩点按取消、按钮 44pt 触控目标、带无障碍模态标记。
+struct ConfirmOverlay: View {
+    let title: String
+    let message: String
+    var confirmTitle: String = "确认执行"
+    var destructive: Bool = true
+    var showsCancel: Bool = true
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .onTapGesture { onCancel() }
+                .accessibilityHidden(true)
+
+            VStack(spacing: 12) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(WebTheme.txt)
+                    .multilineTextAlignment(.center)
+                Text(message)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(WebTheme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    if showsCancel {
+                        Button(action: onCancel) {
+                            Text("取消")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(WebTheme.txt)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 44)
+                                .background(WebTheme.card2)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("取消，不执行")
+                    }
+
+                    Button(action: onConfirm) {
+                        Text(confirmTitle)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .background(destructive ? Color(hex: 0xDC2626) : WebTheme.blue)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(confirmTitle)
+                }
+                .padding(.top, 4)
+            }
+            .padding(18)
+            .frame(maxWidth: 320)
+            .background(WebTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.2), radius: 24, x: 0, y: 10)
+            .padding(.horizontal, 28)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 // MARK: - 空状态
 
 struct EmptyStateView: View {

@@ -21,6 +21,7 @@ import CarCore
 // =============================================================
 
 /// 统一执行入口：把结果文本包成 IntentDialog
+@available(iOSApplicationExtension 16.0, *)
 @MainActor
 private func widgetDialog(_ command: CarCommand, temperature: Int? = nil) async -> IntentDialog {
     let text = await WidgetSlotRunner.perform(command: command, temperature: temperature)
@@ -29,6 +30,7 @@ private func widgetDialog(_ command: CarCommand, temperature: Int? = nil) async 
 
 // MARK: - 16 条控车指令（逐条独立封装）
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetUnlockIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 开锁"
     static var description: IntentDescription = "打开车门锁"
@@ -39,6 +41,7 @@ struct WidgetUnlockIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetLockIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 闭锁"
     static var description: IntentDescription = "锁上车门"
@@ -49,6 +52,7 @@ struct WidgetLockIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetOneKeyLockIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 一键闭锁"
     static var description: IntentDescription = "锁车门并在 4.5 秒后关闭全部车窗"
@@ -59,6 +63,7 @@ struct WidgetOneKeyLockIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetFlashIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 闪灯"
     static var description: IntentDescription = "闪灯提醒"
@@ -69,6 +74,7 @@ struct WidgetFlashIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetHonkIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 鸣笛"
     static var description: IntentDescription = "鸣笛提醒"
@@ -79,6 +85,7 @@ struct WidgetHonkIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetFindCarIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 寻车"
     static var description: IntentDescription = "鸣笛闪灯，快速找到爱车"
@@ -89,6 +96,7 @@ struct WidgetFindCarIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetStartEngineIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 远程点火"
     static var description: IntentDescription = "远程启动发动机"
@@ -99,6 +107,7 @@ struct WidgetStartEngineIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetStopEngineIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 远程熄火"
     static var description: IntentDescription = "远程关闭发动机"
@@ -109,6 +118,7 @@ struct WidgetStopEngineIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetOpenWindowIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 降窗"
     static var description: IntentDescription = "降下车窗"
@@ -119,6 +129,7 @@ struct WidgetOpenWindowIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetCloseWindowIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 关窗"
     static var description: IntentDescription = "关闭车窗"
@@ -129,6 +140,7 @@ struct WidgetCloseWindowIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetWindowSlitIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 车窗留缝"
     static var description: IntentDescription = "车窗留一条缝通风"
@@ -139,6 +151,7 @@ struct WidgetWindowSlitIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetCloseSunroofIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 关天窗"
     static var description: IntentDescription = "关闭天窗"
@@ -149,6 +162,7 @@ struct WidgetCloseSunroofIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetTiltSunroofIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 天窗上翘"
     static var description: IntentDescription = "天窗上翘通风"
@@ -159,6 +173,7 @@ struct WidgetTiltSunroofIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetOpenACIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 开空调"
     static var description: IntentDescription = "远程开启空调，按你设置的「新版 / 官方版」链路下发"
@@ -169,6 +184,7 @@ struct WidgetOpenACIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetCloseACIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 关空调"
     static var description: IntentDescription = "远程关闭空调，按你设置的「新版 / 官方版」链路下发"
@@ -181,6 +197,7 @@ struct WidgetCloseACIntent: AppIntent {
 
 // MARK: - 空调定温（新版链路支持指定 16~32℃）
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetSetACTemperatureIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 开空调并设定温度"
     static var description: IntentDescription = "开启空调并指定目标温度；官方版链路按车机设定执行"
@@ -262,6 +279,7 @@ enum WidgetCarQuery {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetRefreshStatusIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 刷新车况"
     static var description: IntentDescription = "联网拉取最新车况并同步到桌面小组件，返回车况文本"
@@ -273,6 +291,7 @@ struct WidgetRefreshStatusIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetVehicleStatusIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 车辆状态"
     static var description: IntentDescription = "查看门锁、车窗、天窗、发动机、续航、油量、胎压与空调链路"
@@ -284,6 +303,7 @@ struct WidgetVehicleStatusIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetRangeFuelIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 续航与油量"
     static var description: IntentDescription = "查看剩余续航、剩余油量、总里程与电瓶电压"
@@ -297,6 +317,7 @@ struct WidgetRangeFuelIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetTirePressureIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 四轮胎压"
     static var description: IntentDescription = "查看四轮胎压，并标出低于 220 kPa 的轮胎"
@@ -318,6 +339,7 @@ struct WidgetTirePressureIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetDoorsWindowsIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 门窗锁闭状态"
     static var description: IntentDescription = "查看车门、车窗、天窗有没有关好，发动机是否熄火"
@@ -331,6 +353,7 @@ struct WidgetDoorsWindowsIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetCabinClimateIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 车内温度与空调"
     static var description: IntentDescription = "查看车内温度、空调设定温度与当前空调控制链路"
@@ -344,6 +367,7 @@ struct WidgetCabinClimateIntent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 struct WidgetACModeIntent: AppIntent {
     static var title: LocalizedStringResource = "小组件 · 空调模式"
     static var description: IntentDescription = "查看小组件当前会按哪种空调链路下发指令（跟随 App 设置）"

@@ -158,6 +158,7 @@ enum WidgetSlotRunner {
 
 // MARK: - 五个槽位 Intent（按钮绑定的具体类型）
 
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetSlot1Intent: AppIntent {
     public static var title: LocalizedStringResource = "小组件按钮 1"
     public static var description: IntentDescription = "执行小组件第 1 个按钮配置的指令"
@@ -168,6 +169,7 @@ public struct WidgetSlot1Intent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetSlot2Intent: AppIntent {
     public static var title: LocalizedStringResource = "小组件按钮 2"
     public static var description: IntentDescription = "执行小组件第 2 个按钮配置的指令"
@@ -178,6 +180,7 @@ public struct WidgetSlot2Intent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetSlot3Intent: AppIntent {
     public static var title: LocalizedStringResource = "小组件按钮 3"
     public static var description: IntentDescription = "执行小组件第 3 个按钮配置的指令"
@@ -188,6 +191,7 @@ public struct WidgetSlot3Intent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetSlot4Intent: AppIntent {
     public static var title: LocalizedStringResource = "小组件按钮 4"
     public static var description: IntentDescription = "执行小组件第 4 个按钮配置的指令"
@@ -198,6 +202,7 @@ public struct WidgetSlot4Intent: AppIntent {
     }
 }
 
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetSlot5Intent: AppIntent {
     public static var title: LocalizedStringResource = "小组件按钮 5"
     public static var description: IntentDescription = "执行小组件第 5 个按钮配置的指令"
@@ -211,6 +216,7 @@ public struct WidgetSlot5Intent: AppIntent {
 // MARK: - 锁屏快捷控车 Intent（iOS 17 交互式小组件，不解锁手机直接执行）
 
 /// 开关车门锁（智能反向）：已锁止 → 开锁；已开锁 → 闭锁
+@available(iOSApplicationExtension 16.0, *)
 public struct LockToggleIntent: AppIntent {
     public static var title: LocalizedStringResource = "开关车门锁"
     public static var description: IntentDescription = "车门已锁则开锁，已开锁则闭锁（不解锁手机直接控车）"
@@ -226,6 +232,7 @@ public struct LockToggleIntent: AppIntent {
 }
 
 /// 点火/熄火（智能反向）：发动机未运行 → 点火；运行中 → 熄火
+@available(iOSApplicationExtension 16.0, *)
 public struct EngineToggleIntent: AppIntent {
     public static var title: LocalizedStringResource = "点火 / 熄火"
     public static var description: IntentDescription = "发动机未运行则远程点火，运行中则熄火（不解锁手机直接控车）"
@@ -239,6 +246,7 @@ public struct EngineToggleIntent: AppIntent {
 }
 
 /// 寻车：鸣笛 + 闪灯（车钥匙找车同款效果）
+@available(iOSApplicationExtension 16.0, *)
 public struct WhistleFindIntent: AppIntent {
     public static var title: LocalizedStringResource = "寻车"
     public static var description: IntentDescription = "鸣笛闪灯帮助快速找到爱车（不解锁手机直接执行）"
@@ -255,6 +263,7 @@ public struct WhistleFindIntent: AppIntent {
 /// 登录走站主自有后端（手机号+控车码），小组件进程可以自行登录：
 /// 在小组件「编辑」里填手机号与控车码 → 点按小组件完成绑定，
 /// 凭据与快照存小组件自己的沙盒，全部小组件（主屏+锁屏）同步生效。
+@available(iOSApplicationExtension 16.0, *)
 public struct WidgetPairIntent: AppIntent {
     public static var title: LocalizedStringResource = "小组件独立登录"
     public static var description: IntentDescription = IntentDescription(

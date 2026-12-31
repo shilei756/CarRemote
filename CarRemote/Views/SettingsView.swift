@@ -1117,6 +1117,7 @@ struct ConfirmSettingsPage: View {
 struct WidgetDiagnosticsPage: View {
     @State private var report = ""
     @State private var refreshedAt = ""
+    @State private var controlLog = ""
 
     var body: some View {
         Form {
@@ -1127,6 +1128,18 @@ struct WidgetDiagnosticsPage: View {
                     .textSelection(.enabled)
             } header: {
                 Text("数据通道")
+            }
+
+            // 1.36.0：最近控车记录（巨魔 / iOS 15 上「点控车不执行」时一眼定位断点）
+            Section {
+                Text(controlLog)
+                    .font(.system(size: 11, design: .monospaced))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+            } header: {
+                Text("最近控车记录")
+            } footer: {
+                Text("只记录指令名、执行结果与报错，不包含控车码与令牌。反馈问题时截图这一段发给站主即可定位。")
             }
 
             Section {
@@ -1155,6 +1168,7 @@ struct WidgetDiagnosticsPage: View {
 
     private func refresh() {
         report = SharedStore.widgetChannelReport()
+        controlLog = SharedStore.controlLogText()
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
         refreshedAt = f.string(from: Date())

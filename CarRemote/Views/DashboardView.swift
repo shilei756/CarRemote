@@ -399,11 +399,20 @@ struct DashboardView: View {
                         .zIndex(100)
                 }
             }
-            .alert("确认执行", isPresented: confirmBinding) {
-                Button("取消", role: .cancel) { viewModel.cancelPending() }
-                Button("确认执行", role: .destructive) { viewModel.confirmPending() }
-            } message: {
-                Text(confirmMessage)
+            // 1.36.0：高危指令二次确认改用自定义 overlay（替代系统 .alert）。
+            // iOS 15 上 .alert 与同链 .sheet 冲突后会静默不弹，点控车按钮像「没反应」。
+            .overlay {
+                if let command = viewModel.pendingConfirm {
+                    ConfirmOverlay(
+                        title: "确认执行",
+                        message: "「\(command.displayName)」属于高危操作，确认要通过远程指令执行吗？",
+                        confirmTitle: "确认执行",
+                        destructive: true,
+                        onCancel: { viewModel.cancelPending() },
+                        onConfirm: { viewModel.confirmPending() }
+                    )
+                    .zIndex(200)
+                }
             }
         }
     }
@@ -1355,18 +1364,6 @@ struct DashboardView: View {
         .padding(12)
         .background(WebTheme.amber.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var confirmBinding: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingConfirm != nil },
-            set: { if !$0 { viewModel.cancelPending() } }
-        )
-    }
-
-    private var confirmMessage: String {
-        guard let command = viewModel.pendingConfirm else { return "" }
-        return "「\(command.displayName)」属于高危操作，确认要通过远程指令执行吗？"
     }
 }
 
